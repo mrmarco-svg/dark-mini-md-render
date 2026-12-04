@@ -31,7 +31,7 @@ function getSessionDefinitions(config) {
   try {
     if (fs.existsSync(SESSION_REGISTRY)) {
       const saved = JSON.parse(fs.readFileSync(SESSION_REGISTRY, "utf8"));
-      if (Array.isArray(saved) && saved.length) return saved;
+      if (Array.isArray(saved) && saved.length) return saved.filter((item) => !(process.env.ONLY_USER_SESSIONS === "true" && safeSessionId(item.id) === "main"));
     }
   } catch (error) { console.error("Lecture sessions.json :", error.message); }
   if (Array.isArray(config.sessions) && config.sessions.length) {
@@ -41,6 +41,7 @@ function getSessionDefinitions(config) {
       phoneNumber: session.phoneNumber || session.phone || ""
     }));
   }
+  if (process.env.ONLY_USER_SESSIONS === "true") return [];
   return [{
     id: safeSessionId(process.env.SESSION_ID || "main"),
     mode: String(process.env.CONNECTION_MODE || config.connectionMode || "qr").toLowerCase(),
@@ -135,10 +136,12 @@ async function createSession(definition) {
     });
 
     sock.ev.on("connection.update", async ({ connection, qr, lastDisconnect }) => {
-      if (qr) {
+      if (qr && stateInfo.mode === "qr") {
         stateInfo.qr = qr;
         console.log(`\n🇭🇹📲 [${sessionId}] SCANNEZ LE QR CODE 🇭🇹`);
         qrcode.generate(qr, { small: true });
+      } else if (qr && stateInfo.mode === "pairing") {
+        stateInfo.qr = null;
       }
       if (connection === "open") {
         stateInfo.qr = null;

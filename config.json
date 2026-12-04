@@ -30,11 +30,5 @@
   "drapeaudupays": "🇭🇹",
   "connectionMode": "qr",
   "pairingNumber": "",
-  "sessions": [
-    {
-      "id": "main",
-      "mode": "qr",
-      "phoneNumber": ""
-    }
-  ]
+  "sessions": []
 }

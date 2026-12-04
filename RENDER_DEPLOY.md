@@ -20,6 +20,7 @@ PANEL_USER=owner
 PANEL_PASSWORD=<mot-de-passe-fort>
 PANEL_SECRET=<secret-aleatoire-long>
 INVITE_CODE=<code-a-partager-aux-utilisateurs-autorises>
+ONLY_USER_SESSIONS=true
 ```
 
 `PANEL_SECRET` doit rester stable après chaque redémarrage. `PANEL_PASSWORD`, `PANEL_SECRET` et `INVITE_CODE` ne doivent jamais être commités dans Git ni ajoutés à une URL.
@@ -51,3 +52,5 @@ PANEL_SECRET='un-secret-local-long' npm start
 ```
 
 Puis ouvrez `http://127.0.0.1:3000`. Pour Termux, conservez l’installation `npm install --cpu=wasm32 --ignore-scripts` indiquée dans `TERMUX_SETUP.md`.
+
+`ONLY_USER_SESSIONS=true` empêche le chargement d’une ancienne session `main` et laisse le panneau vide jusqu’à la création d’une session par un utilisateur. Une session QR n’affiche que le QR ; une session pairing n’affiche que le code de pairing.
