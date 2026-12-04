@@ -1,0 +1,40 @@
+{
+  "botName": "DARK-MINI-MD",
+  "owner": [
+    "50941131299"
+  ],
+  "dev": "©Mr Marco",
+  "ownerNumber": "50941131299@s.whatsapp.net",
+  "prefixes": [
+    "!",
+    "/",
+    "🇭🇹",
+    ".",
+    "?",
+    "+",
+    "$",
+    "@",
+    "➪"
+  ],
+  "version": "1.0.0",
+  "mode": "publique",
+  "welcome": true,
+  "reactstatus": true,
+  "publicmode": false,
+  "logo": "https://i.postimg.cc/qqsXnp8w/L_homme_au_regard_bleu_lumineux.png",
+  "logowelcome": "https://i.postimg.cc/8zHSHHVM/Img_welcome_D-M-D.png",
+  "logogoodbye": "https://i.postimg.cc/v8fKxjGG/Img_Chanel_d-s-b-t.jpg",
+  "logoconnect": "https://i.postimg.cc/T2qWnz4V/Img_connection_D-M-D.png",
+  "Nomdupays": "haïti",
+  "Nomdelaville": "cap-haïtien",
+  "drapeaudupays": "🇭🇹",
+  "connectionMode": "qr",
+  "pairingNumber": "",
+  "sessions": [
+    {
+      "id": "main",
+      "mode": "qr",
+      "phoneNumber": ""
+    }
+  ]
+}

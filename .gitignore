@@ -1,0 +1,8 @@
+node_modules/
+data/
+sessions/
+auth_info/
+users.json
+sessions.json
+*.log
+.env
