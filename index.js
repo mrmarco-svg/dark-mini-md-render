@@ -71,7 +71,9 @@ async function createSession(definition) {
     const sock = baileys.default({
       logger: P({ level: "silent" }),
       auth: state,
-      browser: ["Dark-Mini-MD", "Chrome", "1.0.0"],
+      // WhatsApp refuse parfois le pairing avec un triple navigateur arbitraire.
+      // Browsers.ubuntu produit un identifiant compatible avec Baileys v7.
+      browser: baileys.Browsers.ubuntu("Chrome"),
       markOnlineOnConnect: false,
       syncFullHistory: false
     });
@@ -151,6 +153,28 @@ async function createSession(definition) {
         qrcode.generate(qr, { small: true });
       } else if (qr && stateInfo.mode === "pairing") {
         stateInfo.qr = null;
+        // Le QR est émis même en mode pairing : c'est le signal officiel
+        // indiquant que le socket est prêt à demander le code.
+        if (!stateInfo.pairingRequested && !state.creds.registered) {
+          const phone = normalizePhone(definition.phoneNumber || process.env.PAIRING_NUMBER);
+          if (!phone) {
+            stateInfo.pairingError = "pairingNumber manquant";
+            console.error(`[${sessionId}] Pairing impossible : numéro international manquant.`);
+          } else {
+            stateInfo.pairingRequested = true;
+            try {
+              const code = await sock.requestPairingCode(phone);
+              stateInfo.pairingCode = code;
+              stateInfo.pairingError = null;
+              setTimeout(() => { if (stateInfo.pairingCode === code) stateInfo.pairingCode = null; }, 300000);
+              printPairingCode(sessionId, code);
+            } catch (error) {
+              stateInfo.pairingRequested = false;
+              stateInfo.pairingError = error.message;
+              console.error(`[${sessionId}] Impossible de demander le code de pairing :`, error.stack || error.message);
+            }
+          }
+        }
       }
       if (connection === "open") {
         stateInfo.qr = null;
@@ -181,23 +205,6 @@ async function createSession(definition) {
       }
     });
 
-    if (stateInfo.mode === "pairing" && !state.creds.registered) {
-      const phone = normalizePhone(definition.phoneNumber || process.env.PAIRING_NUMBER);
-      if (!phone) throw new Error(`[${sessionId}] pairingNumber manquant : ajoutez le numéro international sans + ni espaces.`);
-      setTimeout(async () => {
-        if (stateInfo.pairingRequested || state.creds.registered || !stateInfo.socket) return;
-        stateInfo.pairingRequested = true;
-        try {
-          const code = await sock.requestPairingCode(phone);
-          stateInfo.pairingCode = code;
-          setTimeout(() => { if (stateInfo.pairingCode === code) stateInfo.pairingCode = null; }, 300000);
-          printPairingCode(sessionId, code);
-        } catch (error) {
-          stateInfo.pairingRequested = false;
-          console.error(`[${sessionId}] Impossible de demander le code de pairing :`, error.message);
-        }
-      }, 2500);
-    }
     return stateInfo;
   } catch (error) {
     stateInfo.starting = false;
