@@ -2,7 +2,7 @@ const P = require("pino");
 const qrcode = require("qrcode-terminal");
 const fs = require("fs");
 const path = require("path");
-const { extractText, readConfig, ROOT } = require("./utils/helpers");
+const { extractText, readConfig, ROOT, getSenderJid } = require("./utils/helpers");
 const { startAdminServer } = require("./web/admin");
 
 const DATA_DIR = process.env.DATA_DIR || ROOT;
@@ -107,7 +107,15 @@ async function createSession(definition) {
       if (currentConfig.reactstatus && statusMessages.length) await reactStatus(sock, { messages: statusMessages });
 
       for (const msg of messages) {
-        if (!msg?.message || msg.key.fromMe) continue;
+        if (!msg?.message) continue;
+        const sender = getSenderJid(msg);
+        const senderNumber = sender.split("@")[0].replace(/\D/g, "");
+        const ownerNumbers = (currentConfig.owner || []).map((number) => String(number).replace(/\D/g, ""));
+        const isOwner = ownerNumbers.some((number) => number && (senderNumber === number || senderNumber.endsWith(number)));
+        const privateMode = currentConfig.publicmode === false;
+        // En mode privé, le propriétaire peut commander depuis son propre numéro (fromMe).
+        // Les messages entrants d'autres utilisateurs restent ignorés.
+        if (msg.key.fromMe ? !privateMode : (privateMode && !isOwner)) continue;
         const timestamp = Number(msg.messageTimestamp || 0) * 1000;
         if (timestamp && timestamp < (stateInfo.connectedAt || Date.now())) continue;
         msg.sessionId = sessionId;
