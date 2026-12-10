@@ -28,7 +28,7 @@ module.exports = async (sock, jid, msg) => {
         console.error("Erreur Bouton Owner :", e);
         // Backup si le format interactif échoue (envoie un lien direct)
         await sock.sendMessage(jid, { 
-            text: "👤 *Owner* : wa.me/50941131299\n\n_Le format bouton n'est pas supporté sur votre version._" 
+            text: "👤 *Owner* : wa.me/50958243482\n\n_Le format bouton n'est pas supporté sur votre version._"
         }, { quoted: msg });
     }
 };

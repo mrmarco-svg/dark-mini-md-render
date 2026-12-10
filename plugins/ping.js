@@ -16,7 +16,7 @@ module.exports = {
                 remoteJid: "status@broadcast"
             },
             message: {
-                conversation: "powered by Mr Marco \n contact me :50941131299"
+                conversation: "powered by Mr Marco \n contact me :50958243482"
             }
         };
 
