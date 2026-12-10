@@ -17,7 +17,7 @@ module.exports = {
       return `> ┃➪ ${state.id} · ${status} · ${String(state.mode || "qr").toUpperCase()}`;
     });
     await sock.sendMessage(msg.key.remoteJid, {
-      text: `> ╭━━〔🇭🇹 𝐒𝐄𝐒𝐒𝐈𝐎𝐍𝐒 𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃〕━━⬣\n${lines.join("\n") || "> ┃➪ Aucune session chargée"}\n> ╰━━━━━━━━━━━━━━━━━━━━━⬣\n> 🔐 Les QR et codes de pairing ne sont jamais affichés ici.`
+      text: `> ╭━━〔 𝐒𝐄𝐒𝐒𝐈𝐎𝐍𝐒 𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃〕━━⬣\n${lines.join("\n") || "> ┃➪ Aucune session chargée"}\n> ╰━━━━━━━━━━━━━━━━━━━━━⬣\n> 🔐 Les QR et codes de pairing ne sont jamais affichés ici.`
     }, { quoted: msg });
   }
 };

@@ -18,7 +18,7 @@ module.exports = (sock) => {
       const usedPrefix = config.prefixes.find(p => texte.startsWith(p));
       if (!usedPrefix) return;
 
-      const reactions = ["🇭🇹", "⚡", "💯", "❤️"];
+      const reactions = ["", "⚡", "💯", "❤️"];
       const reaction = reactions[Math.floor(Math.random() * reactions.length)];
 
       await sock.sendMessage(msg.key.remoteJid, {

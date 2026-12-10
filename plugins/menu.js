@@ -1,87 +1,78 @@
 const config = require("../config.json");
 const os = require("os");
 const { readConfig } = require("../utils/helpers");
-const platform = `${os.platform()} / Node.js ${process.version}`;
+
+function duration(ms) {
+    const total = Math.floor(ms / 1000);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    return `${hours}h ${minutes}m ${seconds}s`;
+}
+
+function section(title, icon, commands, prefix) {
+    const rows = commands.map((command) => `┃ ${icon} ${prefix}${command}`);
+    return [`╭─〔 ${title} 〕`, ...rows, "╰────────────────────"].join("\n");
+}
+
 module.exports = {
     name: "menu",
     alias: ["help"],
     category: "main",
     desc: "Affiche le menu complet",
-    async execute(sock, msg, args) {
+    async execute(sock, msg) {
         const jid = msg.key.remoteJid;
-
-// --- Lecture de la config pour les boutons ON/OFF ---
         const currentConfig = readConfig();
-        const etatWelcome = currentConfig.welcome ? "🟢 ON" : "🔴 OFF";
-        const etatStatus = currentConfig.reactstatus ? "🟢 ON" : "🔴 OFF";
-
-        // --- Infos dynamiques ---
-        const dev = config.dev //|| "©Mr Marco";
-        const prefix = config.prefixes[0] // || "!";
-        const version = config.version //|| "1.0.0";
-        const mode = config.mode //|| "public";
-
-        const startTime = global.startTime || Date.now();
-        const uptime = Date.now() - startTime;
-        const hours = Math.floor(uptime / 3600000);
-        const minutes = Math.floor((uptime % 3600000) / 60000);
-        const seconds = Math.floor((uptime % 60000) / 1000);
-
+        const prefix = currentConfig.prefixes?.[0] || "!";
+        const dev = config.dev || "©Mr Marco";
+        const version = config.version || "1.0.0";
+        const mode = currentConfig.mode || "privé";
         const pluginsCount = Object.keys(global.plugins || {}).length;
-        const sessionCount = Array.isArray(currentConfig.sessions) ? currentConfig.sessions.length : 1;
-        const sessionId = msg.sessionId || "main";
-        const connectionMode = currentConfig.connectionMode || "qr";
+        const sessions = global.sessionStates ? global.sessionStates.size : 0;
+        const uptime = duration(Date.now() - (global.startTime || Date.now()));
+        const platform = `${os.platform()} · Node ${process.versions.node}`;
 
-        // --- Sections du menu ---
-        const utils = ["Ai", "Ping", "Menu", "Info", "Sessions", "Marco", "owner"];
-        const downloads = ["Tiktok", "Youtub", "Play", "Song", "lyrics", "Facebook"];
-        const groupMenu = ["Tag", "Hidetag", "Tagall", "Antilink", "kick", "kickall", "purge", "Mute", "Unmute", "Promote", "Demote", "stickers", "viewonce"];
-        const aiMenu = ["gpt", "ai", "bot","ask"]
+        const caption = `
+╭━━━━━━━━━━━━━━━━━━━━╮
+┃   DARK-MINI-MD     ┃
+┃  Centre de commandes┃
+╰━━━━━━━━━━━━━━━━━━━━╯
 
-          function buildMenuSection(arr) {
-              return arr.map(cmd => `> ┃ ➪ 🇭🇹!${cmd}`).join("\n") + "\n";
-}
+┌─ INFORMATIONS
+│ • Propriétaire : ${dev}
+│ • Version      : ${version}
+│ • Mode         : ${mode}
+│ • Sessions     : ${sessions}
+│ • Plugins      : ${pluginsCount}
+│ • Uptime       : ${uptime}
+│ • Plateforme   : ${platform}
+│ • Préfixe      : ${prefix}
+└────────────────────
 
-        const caption =
-`> ╭━━〔🇭🇹 𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃 🇭🇹〕━━⬣
-> ┃➪🇭🇹  🤖 Owner: ${dev}
-> ┃ ➪🇭🇹 📜 Plugins: ${pluginsCount}
-> ┃➪ 🇭🇹 ⏱️ Uptime: ${hours}h ${minutes}m ${seconds}s
-> ┃➪ 🇭🇹 📡 Baileys: Multi-Device
-> ┃➪ 🇭🇹 ☁️ Platform: ${os.platform()} / Node.js
-> ┃ ➪🇭🇹 📦 Prefix: [ ${prefix} ]
-> ┃ ➪🇭🇹 ⚙️ Mode: ${mode}
-> ┃ ➪🇭🇹 🏷️ Version: ${version}
-> ╰━━━━━━━━━━━━━━━━━━━━━⬣
-> ╭━━━━━━━〔 *𝐔𝐓𝐈𝐋𝐒* 〕━━━━━━⬣
-${buildMenuSection(utils)}> ╰━━━━━━━━━━━━━━━━━━━⬣
-> ╭━━━━━━━━━━━━━━━━⬣
-> ┃ ⚙️ *𝐂𝐎𝐍𝐅𝐈𝐆𝐔𝐑𝐀𝐓𝐈𝐎𝐍*
-> ┣━━━━━━━━━━━━━━━━⬣
-> ┃ 📢 *Welcome* : ${etatWelcome}
-> ┃ 👀 *Auto-Status* : ${etatStatus}
-> ╰━━━━━━━━━━━━━━━━⬣
-> ╭━━━〔*𝐃𝐎𝐖𝐍𝐋𝐎𝐀𝐃𝐒*〕━━━⬣
-${buildMenuSection(downloads)}> ╰━━━━━━━━━━━━━━━━━━━⬣
-> ╭━━━〔*𝐆𝐑𝐎𝐔𝐏 𝐌𝐄𝐍𝐔*〕━━━⬣
-${buildMenuSection(groupMenu)}> ╰━━━━━━━━━━━━━━━━━━━⬣
-> ╭━━━〔 *𝐀𝐈 𝐌𝐄𝐍𝐔* 〕━━━⬣
-${buildMenuSection(aiMenu)}> ╰━━━━━━━━━━━━━━━━━━━⬣
+${section("COMMANDES PRINCIPALES", "◈", ["ping", "menu", "owner", "sessions"], prefix)}
 
-> 𝐁𝐲 ©Mr Marco`;
+${section("MUSIQUE ET VIDÉOS", "♫", ["play", "song", "lyrics", "tt", "fb", "ig"], prefix)}
+
+${section("GROUPES", "◆", ["tagall", "hidetag", "antilink", "kick", "promote", "demote", "mute", "unmute"], prefix)}
+
+${section("OUTILS IA", "✦", ["ai", "gpt", "ask", "bot"], prefix)}
+
+${section("AUTRES OUTILS", "◇", ["sticker", "info", "viewonce"], prefix)}
+
+Tape ${prefix}menu pour afficher ce panneau.
+© Mr Marco`;
 
         try {
-            await sock.sendMessage(jid, {
-                image: { url: config.logo },
-                caption: caption
-            });
+            await sock.sendMessage(jid, { image: { url: config.logo }, caption }, { quoted: msg });
         } catch (mediaError) {
             console.warn("Logo menu indisponible, fallback texte :", mediaError.message);
-            await sock.sendMessage(jid, { text: caption });
+            await sock.sendMessage(jid, { text: caption }, { quoted: msg });
         }
-// Appel automatique du bouton Owner (si présent)
+
         try {
             await require("../event/boutons")(sock, jid, msg);
-        } catch (e) {}
+        } catch (error) {
+            console.warn("Bouton Owner indisponible :", error.message);
+        }
     }
 };

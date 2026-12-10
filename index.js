@@ -149,7 +149,7 @@ async function createSession(definition) {
     sock.ev.on("connection.update", async ({ connection, qr, lastDisconnect }) => {
       if (qr && stateInfo.mode === "qr") {
         stateInfo.qr = qr;
-        console.log(`\n🇭🇹📲 [${sessionId}] SCANNEZ LE QR CODE 🇭🇹`);
+        console.log(`\n📲 [${sessionId}] SCANNEZ LE QR CODE `);
         qrcode.generate(qr, { small: true });
       } else if (qr && stateInfo.mode === "pairing") {
         stateInfo.qr = null;
@@ -181,7 +181,7 @@ async function createSession(definition) {
         stateInfo.pairingCode = null;
         stateInfo.connectedAt = Date.now();
         stateInfo.starting = false;
-        console.log(`🇭🇹✅ [${sessionId}] DARK-MINI-MD CONNECTÉ — mode ${stateInfo.mode}`);
+        console.log(`✅ [${sessionId}] DARK-MINI-MD CONNECTÉ — mode ${stateInfo.mode}`);
         if (sock.user?.id && !stateInfo.connectionMessageSent) {
           stateInfo.connectionMessageSent = true;
           await require("./event/connect")(sock, sock.user.id);

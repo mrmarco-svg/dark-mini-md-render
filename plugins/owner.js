@@ -9,7 +9,7 @@ async function execute(sock, msg, args) {
     try {
         const vcard = 'BEGIN:VCARD\n'
             + 'VERSION:3.0\n'
-            + 'FN:Mr Marco 🇭🇹\n'
+            + 'FN:Mr Marco \n'
             + 'ORG:Dark-Mini-MD Owner;\n'
             + 'TEL;type=CELL;type=VOICE;waid=50958243482:+509 58 24 3482\n'
             + 'END:VCARD';

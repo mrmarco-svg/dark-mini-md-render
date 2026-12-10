@@ -24,22 +24,22 @@ module.exports = {
 
         // Bloc profil du groupe
         let texte = `> ╭━━━━━━━━━━━━━━━━⬣
-> ┃➤ 🇭🇹 *TAG ALL* ⚡🇭🇹
+> ┃➤  *TAG ALL* ⚡
 > ╰━━━━━━━━━━━━━━━━⬣
 > ╭━━━━━━━━━━━━━━━━⬣
-> ┃➤ 🇭🇹 group : ${groupName}
-> ┃➤ 🇭🇹 membres: ${participants.length}
-> ┃➤ 🇭🇹 admin : ${admins.length}
-> ┃➤ 🇭🇹 Actif : ${participants.length}
-> ┃➤ 🇭🇹 Message: ${msg.message?.conversation || msg.message?.extendedTextMessage?.text || "—"}
-> ┃➤ 🇭🇹 user : @${msg.key.participant?.split("@")[0] || "—"}
+> ┃➤  group : ${groupName}
+> ┃➤  membres: ${participants.length}
+> ┃➤  admin : ${admins.length}
+> ┃➤  Actif : ${participants.length}
+> ┃➤  Message: ${msg.message?.conversation || msg.message?.extendedTextMessage?.text || "—"}
+> ┃➤  user : @${msg.key.participant?.split("@")[0] || "—"}
 > ╰━━━━━━━━━━━━━━━━⬣
 `;
 
         // Ajouter chaque membre dans son propre bloc
         members.forEach(m => {
             texte += `> ╭━━━━━━━━━━━━━━━━⬣
-> ┃➤ 🇭🇹 @${m.split("@")[0]}
+> ┃➤  @${m.split("@")[0]}
 > ╰━━━━━━━━━━━━━━━━⬣
 > Powered by ©Mr Marco
 `;

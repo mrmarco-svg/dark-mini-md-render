@@ -42,7 +42,7 @@ async function execute(sock, msg, args) {
         const authorName = msg.pushName || "Dark-User";
 
         const sticker = new Sticker(buffer, {
-            pack: "Dark-Mini-MD 🇭🇹",
+            pack: "Dark-Mini-MD ",
             author: authorName,
             type: StickerTypes.FULL,
             quality: 50
