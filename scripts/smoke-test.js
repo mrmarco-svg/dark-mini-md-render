@@ -12,6 +12,10 @@ const { readConfig, extractText } = require("../utils/helpers");
     const plugin = require(path.join(pluginsDir, file));
     assert(plugin && typeof plugin.execute === "function", `${file} ne fournit pas execute()`);
   }
+  const social = require(path.join(pluginsDir, "socialdownload.js"));
+  for (const alias of ["tt", "tiktok", "fb", "facebook", "ig", "instagram"]) {
+    assert(social.alias.includes(alias), `alias social manquant: ${alias}`);
+  }
   const baileys = await import("@whiskeysockets/baileys");
   assert(typeof baileys.default === "function", "Baileys v7 non chargeable");
   console.log("Smoke test OK : configuration, plugins et Baileys v7 chargés.");

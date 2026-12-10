@@ -8,4 +8,4 @@ Endpoints utilisés par le bot :
 - `POST /api/video/download` avec `{ "url": "...", "format": "mp3|mp4" }` : crée une tâche et renvoie `jobId`.
 - `GET /api/video/status/<jobId>` : polling jusqu’à `status=done`, puis utilisation de `downloadUrl`.
 
-Commandes reliées : `!play`, `!song`, `!musique`, `!yt`, `!lyrics`, `!lyric`, `!paroles`. La variable `MARCO_XMD_URL` permet de remplacer le serveur sans modifier les plugins.
+Commandes reliées : `!play`, `!song`, `!musique`, `!yt`, `!lyrics`, `!lyric`, `!paroles`, `!tt`, `!tiktok`, `!fb`, `!facebook`, `!ig`, `!instagram`. Les trois familles sociales utilisent le téléchargement `format: "mp4"` et exigent une URL publique du réseau concerné. La variable `MARCO_XMD_URL` permet de remplacer le serveur sans modifier les plugins.

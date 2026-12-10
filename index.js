@@ -134,6 +134,7 @@ async function createSession(definition) {
         const plugin = plugins[command];
         if (!plugin || typeof plugin.execute !== "function") continue;
         try {
+          msg.command = requested;
           await plugin.execute(sock, msg, tokens);
           console.log(`[${sessionId}] Plugin exécuté : ${command}`);
         } catch (error) {
