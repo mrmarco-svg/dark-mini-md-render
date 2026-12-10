@@ -1,88 +1,28 @@
-const axios = require("axios");
+const { downloadVideo } = require("../utils/marco-xmd");
 
 async function execute(sock, msg) {
     const jid = msg.key.remoteJid;
-    const text =
-        msg.message?.conversation ||
-        msg.message?.extendedTextMessage?.text ||
-        "";
-
+    const text = msg.message?.conversation || msg.message?.extendedTextMessage?.text || "";
     const playKey = `${sock.sessionId || "main"}:${jid}`;
-    if (!global.tempPlay || !global.tempPlay[playKey]) return;
-
-    const data = global.tempPlay[playKey];
-
+    const data = global.tempPlay?.[playKey];
+    if (!data) return;
     try {
-
-        // AUDIO
-        if (text === "1") {
-
-            await sock.sendMessage(jid, { react: { text: "🎧", key: msg.key } });
-
-            await sock.sendMessage(jid, {
-                text: `⏳ _Préparation de l'audio : ${data.title}_`
-            });
-
-            const res = await axios.get(
-                `https://api.vreden.my.id/api/ytmp3?url=${encodeURIComponent(data.url)}`
-            );
-
-            if (res.data && res.data.result) {
-                await sock.sendMessage(
-                    jid,
-                    {
-                        audio: { url: res.data.result.downloadUrl },
-                        mimetype: "audio/mp4",
-                        fileName: `${data.title}.mp3`,
-                        ptt: false
-                    },
-                    { quoted: msg }
-                );
-
-                delete global.tempPlay[playKey];
-            }
+        if (text !== "1" && text !== "2") return;
+        const format = text === "1" ? "mp3" : "mp4";
+        await sock.sendMessage(jid, { react: { text: format === "mp3" ? "🎧" : "🎬", key: msg.key } });
+        await sock.sendMessage(jid, { text: `⏳ Préparation ${format.toUpperCase()} : ${data.title}` });
+        const result = await downloadVideo(data.url, format);
+        if (format === "mp3") {
+            await sock.sendMessage(jid, { audio: { url: result.downloadUrl }, mimetype: "audio/mpeg", fileName: `${data.title}.mp3`, ptt: false }, { quoted: msg });
+        } else {
+            await sock.sendMessage(jid, { video: { url: result.downloadUrl }, caption: `🎥 *${data.title}*\n\nPowered by ©Mr Marco` }, { quoted: msg });
         }
-
-        // VIDEO
-        else if (text === "2") {
-
-            await sock.sendMessage(jid, { react: { text: "🎬", key: msg.key } });
-
-            await sock.sendMessage(jid, {
-                text: `⏳ _Préparation de la vidéo : ${data.title}_`
-            });
-
-            const res = await axios.get(
-                `https://api.vreden.my.id/api/ytmp4?url=${encodeURIComponent(data.url)}`
-            );
-
-            if (res.data && res.data.result) {
-                await sock.sendMessage(
-                    jid,
-                    {
-                        video: { url: res.data.result.downloadUrl },
-                        caption: `🎥 *𝐓𝐢𝐭𝐫𝐞* : ${data.title}\n\nPowered by ©Mr Marco`
-                    },
-                    { quoted: msg }
-                );
-
-                delete global.tempPlay[playKey];
-            }
-        }
-
-    } catch (e) {
-
-        console.error("Erreur NumberPlay :", e);
-
-        await sock.sendMessage(jid, {
-            text: "❌ Erreur API ou lien expiré."
-        });
-
+        delete global.tempPlay[playKey];
+    } catch (error) {
+        console.error("Erreur téléchargement MARCO-XMD :", error.message);
+        await sock.sendMessage(jid, { text: "❌ Le téléchargement MARCO-XMD a échoué. Réessaie avec 1 ou 2." }, { quoted: msg });
         delete global.tempPlay[playKey];
     }
 }
 
-module.exports = {
-    name: "numberplay",
-    execute
-};
+module.exports = { name: "numberplay", execute };

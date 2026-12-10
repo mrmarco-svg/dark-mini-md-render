@@ -1,64 +1,37 @@
-const axios = require("axios");
+const { searchLyrics } = require("../utils/marco-xmd");
 
 async function play(sock, msg, args) {
     const jid = msg.key.remoteJid;
     const query = args.join(" ").trim();
-
-    // Vérification du texte
-    if (!query) {
-        return sock.sendMessage(jid, { 
-            text: "❌ *𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃* : Donne-moi un titre ou un lien YouTube !" 
-        });
-    }
-
+    if (!query) return sock.sendMessage(jid, { text: "❌ *DARK-MINI-MD* : Donne-moi un titre ou un artiste !" }, { quoted: msg });
     try {
-        // Appel API recherche YouTube
-        const searchRes = await axios.get(`https://api.vreden.my.id/api/ytsearch?query=${encodeURIComponent(query)}`);
-
-        const video = searchRes.data.result[0];
-
-        if (!video) {
-            return sock.sendMessage(jid, { 
-                text: "❌ Aucune vidéo trouvée pour cette recherche." 
-            });
-        }
-
-        // Stockage temporaire
+        const result = await searchLyrics(query);
+        const video = result.video;
+        if (!video?.url) return sock.sendMessage(jid, { text: "❌ Aucune musique trouvée pour cette recherche." }, { quoted: msg });
         if (!global.tempPlay) global.tempPlay = {};
         const playKey = `${sock.sessionId || "main"}:${jid}`;
-    global.tempPlay[playKey] = {
-            url: video.url,
-            title: video.title
-        };
-
+        global.tempPlay[playKey] = { url: video.url, title: video.title || query };
         const caption = `> ╭━━━━━━━━━━━━━━━━⬣
-> ┃ 🎵  *𝐓𝐢𝐭𝐫𝐞:* ${video.title}
-> ┃ ⏰  *𝐃𝐮𝐫𝐞́𝐞:* ${video.duration}
-> ┃ 🔗  *𝐋𝐢𝐞𝐧:* ${video.url}
+> ┃ 🎵 *Titre :* ${video.title || query}
+> ┃ 👤 *Artiste :* ${video.artist || "Inconnu"}
+> ┃ ⏰ *Durée :* ${video.duration || "—"}
+> ┃ 🔗 *Lien :* ${video.url}
 > ╰━━━━━━━━━━━━━━━━⬣
-> ╭━━━━━━━━━━━━━━━━⬣
-> ┃ 1️⃣  *𝐀𝐮𝐝𝐢𝐨 (𝐌𝐏𝟑)*
-> ┃ 2️⃣  *𝐕𝐢𝐝𝐞́𝐨 (𝐌𝐏𝟒)*
+> ┃ 1️⃣ *Audio (MP3)*
+> ┃ 2️⃣ *Vidéo (MP4)*
 > ╰━━━━━━━━━━━━━━━━⬣
-> *Réponds par 1 ou 2 pour choisir.*
->
-> Powered by ©Mr Marco`;
-
-        await sock.sendMessage(jid, {
-            image: { url: video.thumbnail },
-            caption: caption
-        }, { quoted: msg });
-
-    } catch (e) {
-        console.error("Erreur Play :", e);
-        await sock.sendMessage(jid, { 
-            text: "❌ Erreur de recherche YouTube. L'API est peut-être saturée." 
-        });
+> Réponds par 1 ou 2 pour choisir.`;
+        try {
+            if (video.thumbnail) await sock.sendMessage(jid, { image: { url: video.thumbnail }, caption }, { quoted: msg });
+            else throw new Error("thumbnail absente");
+        } catch (mediaError) {
+            console.warn("Miniature musique indisponible, fallback texte :", mediaError.message);
+            await sock.sendMessage(jid, { text: caption }, { quoted: msg });
+        }
+    } catch (error) {
+        console.error("Erreur recherche MARCO-XMD :", error.message);
+        await sock.sendMessage(jid, { text: "❌ Recherche musicale indisponible pour le moment. Réessaie dans quelques secondes." }, { quoted: msg });
     }
 }
 
-module.exports = {
-    name: "play",
-    alias: ["song", "musique", "yt"],
-    execute: play
-};
+module.exports = { name: "play", alias: ["song", "musique", "yt"], execute: play };
