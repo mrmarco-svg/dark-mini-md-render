@@ -70,10 +70,15 @@ ${buildMenuSection(aiMenu)}> ╰━━━━━━━━━━━━━━━━
 
 > 𝐁𝐲 ©Mr Marco`;
 
-        await sock.sendMessage(jid, {
-            image: { url: config.logo },
-            caption: caption
-        });
+        try {
+            await sock.sendMessage(jid, {
+                image: { url: config.logo },
+                caption: caption
+            });
+        } catch (mediaError) {
+            console.warn("Logo menu indisponible, fallback texte :", mediaError.message);
+            await sock.sendMessage(jid, { text: caption });
+        }
 // Appel automatique du bouton Owner (si présent)
         try {
             await require("../event/boutons")(sock, jid, msg);

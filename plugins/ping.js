@@ -22,15 +22,14 @@ module.exports = {
 
         try {
             const startTime = Date.now();
-
-            // Envoi du message unique avec logo + texte stylé
-            await conn.sendMessage(from, {
-                image: { url: config.logo },
-                caption: `> *ᴘɪɴɢɪɴɢ...*`,
-            }, { quoted: fakeStatus });
-
+            const caption = `> *ᴘɪɴɢɪɴɢ...*`;
+            try {
+                await conn.sendMessage(from, { image: { url: config.logo }, caption }, { quoted: fakeStatus });
+            } catch (mediaError) {
+                console.warn("Logo ping indisponible, fallback texte :", mediaError.message);
+                await conn.sendMessage(from, { text: caption }, { quoted: fakeStatus });
+            }
             const ping = Date.now() - startTime;
-
             await conn.sendMessage(from, {
                 text: `> *𝐌𝐚𝐫𝐜𝐨 𝐗𝐌𝐃 𝐒ᴘᴇᴇᴅ : ${ping}ms 🍷*`
             }, { quoted: fakeStatus });

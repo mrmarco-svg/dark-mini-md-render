@@ -14,6 +14,13 @@ module.exports = async (sock, myJid) => {
 > Powered by ©Mr Marco`
         });
     } catch (err) {
-        console.error("Erreur message connexion :", err);
+        console.error("Erreur image connexion, fallback texte :", err.message);
+        await sock.sendMessage(myJid, {
+            text: `> ╭━━━━━━━━━━━━━━━━⬣
+> ┃➥ 🇭🇹✨ 𝐂𝐨𝐧𝐧𝐞𝐱𝐢𝐨𝐧 𝐞𝐟𝐟𝐞𝐜𝐭𝐮𝐞́𝐞
+> ┃➥ DARK-MINI-MD est opérationnel
+> ┃➥ Utilisez !menu pour voir les commandes
+> ╰━━━━━━━━━━━━━━━━⬣`
+        }).catch((fallbackError) => console.error("Fallback connexion :", fallbackError.message));
     }
 };
