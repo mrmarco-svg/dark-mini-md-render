@@ -23,6 +23,17 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession } 
   for (const alias of ["tt", "tiktok", "fb", "facebook", "ig", "instagram"]) {
     assert(social.alias.includes(alias), `alias social manquant: ${alias}`);
   }
+  const ui = require(path.join(__dirname, "..", "utils", "ui.js"));
+  for (const name of ["panel", "error", "info", "progress", "success"]) {
+    assert(typeof ui[name] === "function", `rendu UI manquant: ${name}`);
+  }
+  const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
+  assert(indexSource.includes("global.tempPlay?.[playKey]"), "routage play 1/2 absent");
+  assert(indexSource.includes('msg.command = "numberplay"'), "commande numberplay non routée");
+  for (const file of ["tiktok.js", "facebook.js", "youtub.js", "video.js"]) {
+    const source = fs.readFileSync(path.join(pluginsDir, file), "utf8");
+    assert(source.includes("marco-xmd") || source.includes("socialdownload"), `${file} n'utilise pas MARCO-XMD`);
+  }
   const baileys = await import("@whiskeysockets/baileys");
   assert(typeof baileys.default === "function", "Baileys v7 non chargeable");
   console.log("Smoke test OK : configuration, plugins et Baileys v7 chargés.");

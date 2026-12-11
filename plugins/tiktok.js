@@ -1,31 +1,12 @@
-const axios = require("axios");
+const socialdownload = require("./socialdownload");
 
-async function tiktok(sock, msg, args) {
-    const jid = msg.key.remoteJid;
-    const url = args[0];
-
-    if (!url) {
-        return sock.sendMessage(jid, {
-            text: "❌ Donne un lien TikTok.\nEx: .tiktok https://vm.tiktok.com/xxxxx"
-        }, { quoted: msg });
-    }
-
+async function execute(sock, msg, args) {
+    const previous = msg.command;
+    msg.command = "tiktok";
     try {
-        const res = await axios.get(`https://api.vreden.my.id/api/tiktok?url=${encodeURIComponent(url)}`);
-        const data = res.data.result;
-
-        if (!data || !data.nowm) {
-            return sock.sendMessage(jid, { text: "❌ Impossible de télécharger cette vidéo TikTok." }, { quoted: msg });
-        }
-
-        await sock.sendMessage(jid, {
-            video: { url: data.nowm },
-            caption: `🎵 *TikTok Downloader*`
-        }, { quoted: msg });
-
-    } catch (e) {
-        console.error("TikTok error:", e);
-        await sock.sendMessage(jid, { text: "❌ Erreur lors du téléchargement TikTok." }, { quoted: msg });
+        return await socialdownload.execute(sock, msg, args);
+    } finally {
+        msg.command = previous;
     }
 }
 
@@ -33,5 +14,5 @@ module.exports = {
     name: "tiktok",
     alias: ["tt"],
     category: "downloader",
-    execute: tiktok
+    execute
 };

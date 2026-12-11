@@ -16,8 +16,14 @@ async function downloadVideo(url, format) {
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
     const { data } = await client.get(`/api/video/status/${encodeURIComponent(job.jobId)}`, { timeout: 20000 });
-    if (data?.status === "done" && data.downloadUrl) return data;
-    if (data?.status === "error") throw new Error(data.error || "Téléchargement MARCO-XMD échoué");
+    const rawDownloadUrl = data?.downloadUrl || data?.saveUrl || data?.url;
+    const downloadUrl = rawDownloadUrl ? new URL(rawDownloadUrl, BASE_URL).toString() : null;
+    if (["done", "completed", "complete", "finished"].includes(String(data?.status).toLowerCase()) && downloadUrl) {
+      return { ...data, downloadUrl };
+    }
+    if (["error", "failed", "failure"].includes(String(data?.status).toLowerCase())) {
+      throw new Error(data.error || data.message || "Téléchargement MARCO-XMD échoué");
+    }
   }
   throw new Error("Le téléchargement MARCO-XMD a dépassé le délai autorisé");
 }

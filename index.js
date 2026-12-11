@@ -120,6 +120,15 @@ async function createSession(definition) {
         msg.sessionId = sessionId;
         const text = extractText(msg).trim();
         if (!text) continue;
+        // Une réponse 1/2 au menu musical est une continuation de play,
+        // pas une nouvelle commande nécessitant un préfixe.
+        const playKey = `${sessionId}:${msg.key.remoteJid}`;
+        if (/^[12]$/.test(text) && global.tempPlay?.[playKey] && plugins.numberplay) {
+          msg.command = "numberplay";
+          await plugins.numberplay.execute(sock, msg, []);
+          console.log(`[${sessionId}] Plugin exécuté : numberplay`);
+          continue;
+        }
         const usedPrefix = currentConfig.prefixes?.find((prefix) => text.startsWith(prefix));
         if (!usedPrefix) continue;
         const tokens = text.slice(usedPrefix.length).trim().split(/\s+/).filter(Boolean);

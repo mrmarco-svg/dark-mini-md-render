@@ -1,48 +1,19 @@
-const axios = require("axios");
+const { downloadVideo } = require("../utils/marco-xmd");
+const { panel, error, progress } = require("../utils/ui");
 
 async function execute(sock, msg, args) {
     const jid = msg.key.remoteJid;
-    const text = args.join(" ");
-
-    if (!text) {
-        return sock.sendMessage(jid, { text: "❌ *𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃* : Donne-moi le nom d'une vidéo ou un lien YouTube !" }, { quoted: msg });
-    }
-
+    const input = args.join(" ").trim();
+    if (!input) return sock.sendMessage(jid, { text: error("Donne un lien vidéo ou YouTube. Exemple : .video https://youtu.be/...") }, { quoted: msg });
     try {
-        // Message d'attente
-        await sock.sendMessage(jid, { text: "⏳ _Recherche et téléchargement en cours..._" }, { quoted: msg });
-
-        // Utilisation d'une API de téléchargement (Alternative à YTDL)
-        const response = await axios.get(`https://api.vreden.my.id/api/ytmp4?url=${encodeURIComponent(text)}`);
-        const res = response.data;
-
-        if (res.status !== 200 || !res.result.downloadUrl) {
-            // Si l'API échoue, on tente une deuxième source
-            const backup = await axios.get(`https://api.agatz.xyz/api/ytmp4?url=${encodeURIComponent(text)}`);
-            if (backup.data.status !== 200) throw new Error("API Offline");
-            
-            var videoUrl = backup.data.data.url;
-            var title = backup.data.data.title;
-        } else {
-            var videoUrl = res.result.downloadUrl;
-            var title = res.result.title;
-        }
-
-        // Envoi de la vidéo avec ton Footer
-        await sock.sendMessage(jid, { 
-            video: { url: videoUrl }, 
-            caption: `🎥 *𝐓𝐢𝐭𝐫𝐞* : ${title}\n\nPowered by ©Mr Marco`,
-            mimetype: 'video/mp4'
-        }, { quoted: msg });
-
-    } catch (e) {
-        console.error("Erreur Video :", e);
-        sock.sendMessage(jid, { text: "❌ *Erreur* : Impossible de récupérer la vidéo. Réessaye plus tard ou vérifie ton lien." });
+        await sock.sendMessage(jid, { text: progress("Recherche et téléchargement vidéo via MARCO-XMD") }, { quoted: msg });
+        const result = await downloadVideo(input, "mp4");
+        const title = result.title || result.video?.title || "Vidéo";
+        await sock.sendMessage(jid, { video: { url: result.downloadUrl }, mimetype: "video/mp4", caption: panel("VIDÉO", [`✓ ${title}`, "Format : MP4"], "Source : MARCO-XMD") }, { quoted: msg });
+    } catch (errorObject) {
+        console.error("Erreur vidéo MARCO-XMD :", errorObject.message);
+        await sock.sendMessage(jid, { text: error(`Téléchargement vidéo échoué : ${errorObject.message}`) }, { quoted: msg });
     }
 }
 
-module.exports = {
-    name: "video",
-    alias: ["playvideo", "ytmp4", "vdoc"],
-    execute: execute
-};
+module.exports = { name: "video", alias: ["playvideo", "ytmp4", "vdoc"], execute };
