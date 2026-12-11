@@ -1,5 +1,6 @@
 let downloadContentFromMessage;
 const baileysReady = import("@whiskeysockets/baileys").then((mod) => { downloadContentFromMessage = mod.downloadContentFromMessage; });
+const { error, progress } = require("../utils/ui");
 
 async function execute(sock, msg, args) {
     await baileysReady;
@@ -11,19 +12,20 @@ async function execute(sock, msg, args) {
     if (!quoted) {
         return await sock.sendMessage(
             jid,
-            { text: "❌ Réponds à un message *Vue Unique*." },
+            { text: error("Réponds à un message Vue Unique.") },
             { quoted: msg }
         );
     }
 
     const viewOnce =
         quoted?.viewOnceMessageV2 ||
+        quoted?.viewOnceMessageV2Extension ||
         quoted?.viewOnceMessage;
 
     if (!viewOnce || !viewOnce.message) {
         return await sock.sendMessage(
             jid,
-            { text: "❌ Réponds à une photo ou vidéo en *Vue Unique*." },
+            { text: error("Réponds à une photo, vidéo ou audio en Vue Unique.") },
             { quoted: msg }
         );
     }
@@ -31,6 +33,11 @@ async function execute(sock, msg, args) {
     try {
         const type = Object.keys(viewOnce.message)[0];
         const media = viewOnce.message[type];
+        if (!["imageMessage", "videoMessage", "audioMessage"].includes(type) || !media) {
+            return await sock.sendMessage(jid, { text: error("Ce type de message Vue Unique n’est pas pris en charge.") }, { quoted: msg });
+        }
+
+        await sock.sendMessage(jid, { text: progress("Récupération du média Vue Unique…") }, { quoted: msg });
 
         const stream = await downloadContentFromMessage(
             media,
