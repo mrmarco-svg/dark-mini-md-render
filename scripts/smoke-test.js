@@ -28,7 +28,9 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession } 
     assert(typeof ui[name] === "function", `rendu UI manquant: ${name}`);
   }
   const viewonce = require(path.join(pluginsDir, "viewonce.js"));
-  assert(viewonce.alias.includes("vv") && viewonce.alias.includes("v"), "aliases viewonce .vv/.v manquants");
+  assert(viewonce.alias.includes("vv") && viewonce.alias.includes("v") && viewonce.alias.includes("vvp"), "aliases viewonce .vv/.v/.vvp manquants");
+  const viewonceSource = fs.readFileSync(path.join(pluginsDir, "viewonce.js"), "utf8");
+  assert(viewonceSource.includes('String(msg.command || "").toLowerCase() === "vvp"'), "destination privée .vvp absente");
   const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
   assert(indexSource.includes("global.tempPlay?.[playKey]"), "routage play 1/2 absent");
   assert(indexSource.includes('msg.command = "numberplay"'), "commande numberplay non routée");

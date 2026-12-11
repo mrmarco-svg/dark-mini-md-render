@@ -5,29 +5,18 @@ const { error, progress } = require("../utils/ui");
 async function execute(sock, msg, args) {
     await baileysReady;
     const jid = msg.key.remoteJid;
+    const privateMode = String(msg.command || "").toLowerCase() === "vvp";
+    const destination = privateMode ? (msg.key.participant || msg.key.remoteJid) : jid;
+    const destinationOptions = destination === jid ? { quoted: msg } : {};
 
-    const quoted =
-        msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     if (!quoted) {
-        return await sock.sendMessage(
-            jid,
-            { text: error("Réponds à un message Vue Unique.") },
-            { quoted: msg }
-        );
+        return await sock.sendMessage(jid, { text: error("Réponds à un message Vue Unique.") }, { quoted: msg });
     }
 
-    const viewOnce =
-        quoted?.viewOnceMessageV2 ||
-        quoted?.viewOnceMessageV2Extension ||
-        quoted?.viewOnceMessage;
-
+    const viewOnce = quoted?.viewOnceMessageV2 || quoted?.viewOnceMessageV2Extension || quoted?.viewOnceMessage;
     if (!viewOnce || !viewOnce.message) {
-        return await sock.sendMessage(
-            jid,
-            { text: error("Réponds à une photo, vidéo ou audio en Vue Unique.") },
-            { quoted: msg }
-        );
+        return await sock.sendMessage(jid, { text: error("Réponds à une photo, vidéo ou audio en Vue Unique.") }, { quoted: msg });
     }
 
     try {
@@ -37,58 +26,33 @@ async function execute(sock, msg, args) {
             return await sock.sendMessage(jid, { text: error("Ce type de message Vue Unique n’est pas pris en charge.") }, { quoted: msg });
         }
 
-        await sock.sendMessage(jid, { text: progress("Récupération du média Vue Unique…") }, { quoted: msg });
+        await sock.sendMessage(jid, {
+            text: progress(privateMode ? "Récupération du média Vue Unique vers ta conversation privée…" : "Récupération du média Vue Unique…")
+        }, { quoted: msg });
 
-        const stream = await downloadContentFromMessage(
-            media,
-            type.replace("Message", "")
-        );
-
+        const stream = await downloadContentFromMessage(media, type.replace("Message", ""));
         let buffer = Buffer.from([]);
-        for await (const chunk of stream) {
-            buffer = Buffer.concat([buffer, chunk]);
-        }
+        for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
 
         const originalCaption = media.caption || "";
-        const finalCaption = `${originalCaption}\n\nPowered by ©Mr Marco`;
+        const privateNotice = privateMode ? "\n\nEnvoyé dans ta conversation privée via .vvp." : "";
+        const finalCaption = `${originalCaption}\n\nPowered by ©Mr Marco${privateNotice}`;
 
         if (type === "imageMessage") {
-            await sock.sendMessage(
-                jid,
-                { image: buffer, caption: finalCaption },
-                { quoted: msg }
-            );
+            await sock.sendMessage(destination, { image: buffer, caption: finalCaption }, destinationOptions);
+        } else if (type === "videoMessage") {
+            await sock.sendMessage(destination, { video: buffer, caption: finalCaption }, destinationOptions);
+        } else {
+            await sock.sendMessage(destination, { audio: buffer, mimetype: "audio/mp4", ptt: true }, destinationOptions);
         }
-
-        else if (type === "videoMessage") {
-            await sock.sendMessage(
-                jid,
-                { video: buffer, caption: finalCaption },
-                { quoted: msg }
-            );
-        }
-
-        else if (type === "audioMessage") {
-            await sock.sendMessage(
-                jid,
-                { audio: buffer, mimetype: "audio/mp4", ptt: true },
-                { quoted: msg }
-            );
-        }
-
     } catch (e) {
         console.error("Erreur ViewOnce :", e);
-
-        await sock.sendMessage(
-            jid,
-            { text: "❌ Erreur lors de la récupération du média." },
-            { quoted: msg }
-        );
+        await sock.sendMessage(jid, { text: error("Erreur lors de la récupération du média Vue Unique.") }, { quoted: msg });
     }
 }
 
 module.exports = {
     name: "viewonce",
-    alias: ["vv", "v"],
+    alias: ["vv", "v", "vvp"],
     execute
 };
