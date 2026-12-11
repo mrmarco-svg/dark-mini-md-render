@@ -2,7 +2,7 @@ const P = require("pino");
 const qrcode = require("qrcode-terminal");
 const fs = require("fs");
 const path = require("path");
-const { extractText, readConfig, ROOT, getSenderJid } = require("./utils/helpers");
+const { extractText, readConfig, ROOT, getSenderJid, isGlobalOwner, isSessionOwner } = require("./utils/helpers");
 const { startAdminServer } = require("./web/admin");
 
 const DATA_DIR = process.env.DATA_DIR || ROOT;
@@ -62,7 +62,7 @@ async function createSession(definition) {
   const sessionId = safeSessionId(definition.id);
   const existing = sessionStates.get(sessionId);
   if (existing?.starting || existing?.socket) return existing;
-  const stateInfo = { id: sessionId, owner: definition.owner || process.env.PANEL_USER || "owner", starting: true, socket: null, reconnectTimer: null, pairingRequested: false, connectedAt: null, mode: definition.mode, authState: null };
+  const stateInfo = { id: sessionId, owner: definition.owner || process.env.PANEL_USER || "owner", starting: true, socket: null, reconnectTimer: null, pairingRequested: false, connectedAt: null, mode: definition.mode, authState: null, whatsappJids: [] };
   sessionStates.set(sessionId, stateInfo);
   const sessionDir = path.join(SESSIONS_ROOT, sessionId);
 
@@ -110,14 +110,11 @@ async function createSession(definition) {
 
       for (const msg of messages) {
         if (!msg?.message) continue;
-        const sender = getSenderJid(msg);
-        const senderNumber = sender.split("@")[0].replace(/\D/g, "");
-        const ownerNumbers = (currentConfig.owner || []).map((number) => String(number).replace(/\D/g, ""));
-        const isOwner = ownerNumbers.some((number) => number && (senderNumber === number || senderNumber.endsWith(number)));
+        const isOwner = isGlobalOwner(msg, currentConfig) || isSessionOwner(msg, stateInfo);
         const privateMode = currentConfig.publicmode === false;
         // En mode privé, le propriétaire peut commander depuis son propre numéro (fromMe).
         // Les messages entrants d'autres utilisateurs restent ignorés.
-        if (msg.key.fromMe ? !privateMode : (privateMode && !isOwner)) continue;
+        if (privateMode && !isOwner) continue;
         const timestamp = Number(msg.messageTimestamp || 0) * 1000;
         if (timestamp && timestamp < (stateInfo.connectedAt || Date.now())) continue;
         msg.sessionId = sessionId;
@@ -177,6 +174,9 @@ async function createSession(definition) {
         }
       }
       if (connection === "open") {
+        stateInfo.whatsappJids = [sock.user?.id, sock.user?.lid].filter(Boolean);
+        stateInfo.whatsappJid = sock.user?.id || null;
+        stateInfo.whatsappLid = sock.user?.lid || null;
         stateInfo.qr = null;
         stateInfo.pairingCode = null;
         stateInfo.connectedAt = Date.now();

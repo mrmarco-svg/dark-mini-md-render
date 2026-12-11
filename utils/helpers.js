@@ -19,12 +19,70 @@ function normalizeJid(jid) {
   return `${user.split(":")[0]}@${server || "s.whatsapp.net"}`;
 }
 
+function jidNumber(jid) {
+  const normalized = normalizeJid(jid);
+  return normalized.endsWith("@s.whatsapp.net") ? normalized.split("@")[0].replace(/\D/g, "") : "";
+}
+
+function normalizePhone(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
 function getSenderJid(msg) {
   return normalizeJid(msg?.key?.participant || msg?.key?.remoteJid);
 }
 
 function getBotJid(sock) {
   return normalizeJid(sock?.user?.id);
+}
+
+function getMessageJids(msg) {
+  return [...new Set([
+    getSenderJid(msg),
+    normalizeJid(msg?.key?.participant),
+    normalizeJid(msg?.key?.remoteJid)
+  ].filter(Boolean))];
+}
+
+function configuredOwnerNumbers(config = readConfig()) {
+  return (config.owner || []).map(normalizePhone).filter(Boolean);
+}
+
+function numbersMatch(left, right) {
+  const a = normalizePhone(left);
+  const b = normalizePhone(right);
+  if (!a || !b) return false;
+  return a === b || (a.length >= 7 && b.length >= 7 && (a.endsWith(b) || b.endsWith(a)));
+}
+
+function identityMatches(jids, candidates) {
+  const left = (jids || []).map(normalizeJid).filter(Boolean);
+  const right = (candidates || []).map(normalizeJid).filter(Boolean);
+  return left.some((jid) => right.some((candidate) => jid === candidate || (jidNumber(jid) && numbersMatch(jidNumber(jid), jidNumber(candidate)))));
+}
+
+function isGlobalOwner(msg, config = readConfig()) {
+  const jids = getMessageJids(msg);
+  const owners = configuredOwnerNumbers(config);
+  return jids.some((jid) => owners.some((owner) => numbersMatch(jidNumber(jid), owner)));
+}
+
+function sessionIdentityJids(state) {
+  return [
+    ...(state?.whatsappJids || []),
+    state?.whatsappJid,
+    state?.whatsappLid
+  ].filter(Boolean);
+}
+
+function isSessionOwner(msg, state) {
+  if (!state) return false;
+  if (msg?.key?.fromMe) return true;
+  return identityMatches(getMessageJids(msg), sessionIdentityJids(state));
+}
+
+function canUseSession(msg, state, config = readConfig()) {
+  return isGlobalOwner(msg, config) || isSessionOwner(msg, state);
 }
 
 function isAdmin(participant) {
@@ -85,8 +143,17 @@ module.exports = {
   readConfig,
   persistConfig,
   normalizeJid,
+  normalizePhone,
+  jidNumber,
   getSenderJid,
+  getMessageJids,
   getBotJid,
+  configuredOwnerNumbers,
+  numbersMatch,
+  identityMatches,
+  isGlobalOwner,
+  isSessionOwner,
+  canUseSession,
   getGroupContext,
   extractText,
   getQuotedContext,
