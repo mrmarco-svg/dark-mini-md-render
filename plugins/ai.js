@@ -12,7 +12,7 @@ const PROVIDERS = [
         name: "Grok",
         key: "XAI_API_KEY",
         baseUrl: String(process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(/\/$/, ""),
-        model: process.env.XAI_MODEL || "grok-3-mini"
+        model: process.env.XAI_MODEL || "grok-4.7"
     }
 ];
 
