@@ -1,4 +1,60 @@
 const axios = require("axios");
+const { panel, error, progress } = require("../utils/ui");
+
+const PROVIDERS = [
+    {
+        name: "OpenAI",
+        key: "OPENAI_API_KEY",
+        baseUrl: String(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
+        model: process.env.OPENAI_MODEL || "gpt-4o-mini"
+    },
+    {
+        name: "Grok",
+        key: "XAI_API_KEY",
+        baseUrl: String(process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(/\/$/, ""),
+        model: process.env.XAI_MODEL || "grok-3-mini"
+    }
+];
+
+async function askProvider(provider, query) {
+    const apiKey = process.env[provider.key];
+    if (!apiKey) throw new Error(`${provider.name} non configuré`);
+
+    const response = await axios.post(`${provider.baseUrl}/chat/completions`, {
+        model: provider.model,
+        messages: [
+            { role: "system", content: "Tu es l’assistant IA de DARK-MINI-MD. Réponds clairement et utilement en français, sauf si l’utilisateur demande une autre langue." },
+            { role: "user", content: query }
+        ],
+        temperature: 0.7,
+        max_tokens: 1200
+    }, {
+        timeout: 45000,
+        headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json"
+        }
+    });
+
+    const text = response.data?.choices?.[0]?.message?.content?.trim();
+    if (!text) throw new Error(`${provider.name} a renvoyé une réponse vide`);
+    return { text, provider: provider.name, model: provider.model };
+}
+
+async function askWithFallback(query) {
+    const errors = [];
+    for (const provider of PROVIDERS) {
+        if (!process.env[provider.key]) continue;
+        try {
+            return await askProvider(provider, query);
+        } catch (providerError) {
+            errors.push(`${provider.name}: ${providerError.response?.data?.error?.message || providerError.message}`);
+            console.warn(`Provider IA ${provider.name} indisponible :`, providerError.message);
+        }
+    }
+    if (!errors.length) throw new Error("Aucun fournisseur IA configuré");
+    throw new Error(errors.join(" | "));
+}
 
 module.exports = {
     name: "ai",
@@ -6,44 +62,20 @@ module.exports = {
     category: "utils",
     async execute(sock, msg, args) {
         const jid = msg.key.remoteJid;
-        const query = args.join(" ");
+        const query = args.join(" ").trim();
 
-        if (!query) {
-            return sock.sendMessage(jid, { 
-                text: "❌ *𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃* : Pose-moi une question !" 
-            });
-        }
+        if (!query) return sock.sendMessage(jid, { text: error("Pose-moi une question après la commande.") }, { quoted: msg });
 
         try {
-            // Réaction réflexion
             await sock.sendMessage(jid, { react: { text: "🧠", key: msg.key } });
-
-            // APPEL IA
-            const aiRes = await axios.get(`https://api.vreden.my.id/api/gpt4?text=${encodeURIComponent(query)}`);
-            const resText = aiRes.data.result;
-
-            if (!resText) throw new Error("Réponse vide");
-
-            // ENVOI TEXTE
+            await sock.sendMessage(jid, { text: progress("Réflexion IA en cours…") }, { quoted: msg });
+            const result = await askWithFallback(query);
             await sock.sendMessage(jid, {
-                text: `> 🤖 *𝐀𝐈-𝐑𝐄𝐏𝐎𝐍𝐒𝐄*\n\n${resText}\n\n_Génération du vocal en cours..._`
+                text: `${panel("RÉPONSE IA", [`Fournisseur : ${result.provider}`, ""], "DARK-MINI-MD")}\n\n${result.text}`
             }, { quoted: msg });
-
-            // Génération vocal (TTS)
-            const shortText = resText.substring(0, 200);
-            const ttsUrl = `https://api.vreden.my.id/api/tts?text=${encodeURIComponent(shortText)}&lang=fr`;
-
-            await sock.sendMessage(jid, {
-                audio: { url: ttsUrl },
-                mimetype: "audio/mp4",
-                ptt: true
-            }, { quoted: msg });
-
-        } catch (e) {
-            console.error("Erreur IA :", e);
-            await sock.sendMessage(jid, { 
-                text: "❌ *Désolé*, je rencontre un problème technique." 
-            });
+        } catch (providerError) {
+            console.error("Erreur IA :", providerError.message);
+            await sock.sendMessage(jid, { text: error("Aucun fournisseur IA n’est disponible. Configure OPENAI_API_KEY ou XAI_API_KEY dans Render.") }, { quoted: msg });
         }
     }
 };

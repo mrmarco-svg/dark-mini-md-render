@@ -31,6 +31,9 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession } 
   assert(viewonce.alias.includes("vv") && viewonce.alias.includes("v") && viewonce.alias.includes("vvp"), "aliases viewonce .vv/.v/.vvp manquants");
   const viewonceSource = fs.readFileSync(path.join(pluginsDir, "viewonce.js"), "utf8");
   assert(viewonceSource.includes('String(msg.command || "").toLowerCase() === "vvp"'), "destination privée .vvp absente");
+  const aiSource = fs.readFileSync(path.join(pluginsDir, "ai.js"), "utf8");
+  assert(aiSource.includes("OPENAI_API_KEY") && aiSource.includes("XAI_API_KEY"), "fallback OpenAI/Grok absent");
+  assert(aiSource.includes("chat/completions"), "API compatible chat/completions absente");
   const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
   assert(indexSource.includes("global.tempPlay?.[playKey]"), "routage play 1/2 absent");
   assert(indexSource.includes('msg.command = "numberplay"'), "commande numberplay non routée");
