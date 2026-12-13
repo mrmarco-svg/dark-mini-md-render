@@ -34,6 +34,12 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, g
     }
   }
   assert(getCommandPermission(require(path.join(pluginsDir, "control.js"))) === "global-owner", "permission control invalide");
+  const control = require(path.join(pluginsDir, "control.js"));
+  for (const alias of ["public", "private", "reactstatus"]) {
+    assert(control.alias.includes(alias), `alias de contrôle manquant: ${alias}`);
+  }
+  const controlSource = fs.readFileSync(path.join(pluginsDir, "control.js"), "utf8");
+  assert(controlSource.includes("on|off") && controlSource.includes("persistConfig"), "contrôles on/off non persistants");
   assert(getCommandPermission(require(path.join(pluginsDir, "sessions.js"))) === "session-owner", "permission sessions invalide");
   assert(getCommandPermission(require(path.join(pluginsDir, "ping.js"))) === "public", "permission ping invalide");
   const ui = require(path.join(__dirname, "..", "utils", "ui.js"));
