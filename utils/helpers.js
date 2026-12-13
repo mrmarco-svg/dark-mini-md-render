@@ -138,10 +138,10 @@ async function getGroupContext(sock, msg) {
   if (!jid?.endsWith("@g.us")) return null;
   const metadata = await sock.groupMetadata(jid);
   const participants = metadata.participants || [];
-  const senderJids = getMessageJids(msg);
-  const sender = getSenderJid(msg);
   const bot = getBotJid(sock);
   const botJids = [sock?.user?.id, sock?.user?.lid, sock?.user?.phoneNumber, sock?.user?.jid].filter(Boolean);
+  const senderJids = [...getMessageJids(msg), ...(msg?.key?.fromMe ? botJids : [])];
+  const sender = getSenderJid(msg);
   const participantJids = (participant) => [participant?.id, participant?.jid, participant?.lid, participant?.phoneNumber].filter(Boolean);
   const find = (targets) => participants.find((participant) => identityMatches(Array.isArray(targets) ? targets : [targets], participantJids(participant)));
   const senderParticipant = find(senderJids);

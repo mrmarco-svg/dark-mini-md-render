@@ -119,8 +119,10 @@ async function createSession(definition) {
 
       for (const msg of messages) {
         if (!msg?.message) continue;
-        if (msg.key.fromMe) continue;
         const isOwner = isGlobalOwner(msg, currentConfig) || isSessionOwner(msg, stateInfo);
+        // Le numéro qui a ouvert cette session peut utiliser son propre bot.
+        // Les messages fromMe d’une autre identité restent ignorés.
+        if (msg.key.fromMe && !isOwner) continue;
         const privateMode = currentConfig.publicmode === false;
         // En mode privé, le propriétaire peut commander depuis son propre numéro (fromMe).
         // Les messages entrants d'autres utilisateurs restent ignorés.

@@ -4,11 +4,13 @@ module.exports = (sock) => {
   sock.ev.on("messages.upsert", async ({ messages }) => {
     try {
       for (const msg of messages || []) {
-        if (!msg?.message || msg.key.fromMe) continue;
+        if (!msg?.message) continue;
         const config = readConfig();
         const state = global.sessionStates?.get(sock.sessionId);
+        const isOwner = isGlobalOwner(msg, config) || isSessionOwner(msg, state);
+        if (msg.key.fromMe && !isOwner) continue;
         const privateMode = config.publicmode === false;
-        if (privateMode && !isGlobalOwner(msg, config) && !isSessionOwner(msg, state)) continue;
+        if (privateMode && !isOwner) continue;
 
         const texte = extractText(msg).trim();
         if (!texte) continue;

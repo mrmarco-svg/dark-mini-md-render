@@ -29,6 +29,9 @@ const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwne
   const groupAdmin = { key: { remoteJid: "123@g.us", participant: "555555@lid", participantAlt: "50955555555@s.whatsapp.net" }, message: { conversation: ".mute" } };
   const groupContext = await getGroupContext(groupSock, groupAdmin);
   assert(groupContext.isSenderAdmin && groupContext.isBotAdmin, "administrateur LID/JID non détecté");
+  const ownGroupCommand = { key: { remoteJid: "123@g.us", fromMe: true }, message: { conversation: ".mute" } };
+  const ownGroupContext = await getGroupContext(groupSock, ownGroupCommand);
+  assert(ownGroupContext.isSenderAdmin && ownGroupContext.isBotAdmin, "numéro de session non reconnu comme admin fromMe");
   const pluginsDir = path.join(__dirname, "..", "plugins");
   for (const file of fs.readdirSync(pluginsDir).filter((name) => name.endsWith(".js"))) {
     const plugin = require(path.join(pluginsDir, file));
@@ -76,6 +79,7 @@ const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwne
   const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
   assert(indexSource.includes("global.tempPlay?.[playKey]"), "routage play 1/2 absent");
   assert(indexSource.includes('msg.command = "numberplay"'), "commande numberplay non routée");
+  assert(indexSource.includes("msg.key.fromMe && !isOwner"), "commandes du propriétaire de session bloquées");
   assert(indexSource.includes("function writeJsonAtomic"), "registre sessions non écrit atomiquement");
   assert(indexSource.includes('process.once("SIGTERM"'), "arrêt SIGTERM absent");
   assert(indexSource.includes('process.once("SIGINT"'), "arrêt SIGINT absent");
@@ -84,6 +88,7 @@ const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwne
   assert(reactStatusSource.includes("for (const msg of update.messages)"), "reactstatus ne traite pas plusieurs statuts");
   const reactMessageSource = fs.readFileSync(path.join(__dirname, "..", "event", "reactMessage.js"), "utf8");
   assert(!reactMessageSource.includes('text: ""'), "réaction vide encore présente");
+  assert(reactMessageSource.includes("msg.key.fromMe && !isOwner"), "réactions des commandes du propriétaire bloquées");
   for (const file of ["numberplay.js", "welcome.js", "connect.js", "boutons.js"]) {
     const source = fs.readFileSync(path.join(__dirname, "..", file.includes(".") && file.startsWith("number") ? "plugins" : "event", file), "utf8");
     assert(source.includes("panel"), `${file} n'utilise pas le rendu UI partagé`);
