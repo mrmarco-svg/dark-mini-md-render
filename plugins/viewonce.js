@@ -1,6 +1,6 @@
 let downloadContentFromMessage;
 const baileysReady = import("@whiskeysockets/baileys").then((mod) => { downloadContentFromMessage = mod.downloadContentFromMessage; });
-const { error, progress } = require("../utils/ui");
+const { panel, error, progress } = require("../utils/ui");
 
 async function execute(sock, msg, args) {
     await baileysReady;
@@ -35,8 +35,8 @@ async function execute(sock, msg, args) {
         for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
 
         const originalCaption = media.caption || "";
-        const privateNotice = privateMode ? "\n\nEnvoyé dans ta conversation privée via .vvp." : "";
-        const finalCaption = `${originalCaption}\n\nPowered by ©Mr Marco${privateNotice}`;
+        const privateNotice = privateMode ? "Destination : conversation privée" : "Destination : conversation actuelle";
+        const finalCaption = panel("VUE UNIQUE", [originalCaption || "Média récupéré", privateNotice].filter(Boolean));
 
         if (type === "imageMessage") {
             await sock.sendMessage(destination, { image: buffer, caption: finalCaption }, destinationOptions);

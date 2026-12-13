@@ -54,6 +54,15 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, g
   assert(indexSource.includes("function writeJsonAtomic"), "registre sessions non écrit atomiquement");
   assert(indexSource.includes('process.once("SIGTERM"'), "arrêt SIGTERM absent");
   assert(indexSource.includes('process.once("SIGINT"'), "arrêt SIGINT absent");
+  const reactStatusSource = fs.readFileSync(path.join(__dirname, "..", "event", "reactstatus.js"), "utf8");
+  assert(reactStatusSource.includes("config.reactstatus") && reactStatusSource.includes("status@broadcast"), "reactstatus non protégé ou non ciblé");
+  assert(reactStatusSource.includes("for (const msg of update.messages)"), "reactstatus ne traite pas plusieurs statuts");
+  const reactMessageSource = fs.readFileSync(path.join(__dirname, "..", "event", "reactMessage.js"), "utf8");
+  assert(!reactMessageSource.includes('text: ""'), "réaction vide encore présente");
+  for (const file of ["numberplay.js", "welcome.js", "connect.js", "boutons.js"]) {
+    const source = fs.readFileSync(path.join(__dirname, "..", file.includes(".") && file.startsWith("number") ? "plugins" : "event", file), "utf8");
+    assert(source.includes("panel"), `${file} n'utilise pas le rendu UI partagé`);
+  }
   const render = fs.readFileSync(path.join(__dirname, "..", "render.yaml"), "utf8");
   assert(render.includes("plan: 0.5c-512mb"), "plan Render persistant absent");
   assert(render.includes("value: /data") && render.includes("mountPath: /data"), "DATA_DIR et disque Render non alignés");

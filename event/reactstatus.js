@@ -1,37 +1,21 @@
 const { readConfig } = require("../utils/helpers");
+const REACTIONS = ["👀", "✨", "🔥", "💗", "🥰", "🧠", "⚡"];
 
 module.exports = async function reactStatus(sock, update) {
-    try {
-        // --- NOUVEL AJOUT : VÉRIFICATION DU BOUTON ---
-        const config = readConfig();
-        if (!config.reactstatus) return; // Si c'est OFF, on s'arrête ici
-        // ----------------------------------------------
-
-        if (!update.messages?.length) return;
-
-        for (const msg of update.messages) {
-
-        // Vérifie qu'il s'agit d'un vrai status (story) envoyé maintenant
-        if (msg.key.remoteJid === "status@broadcast") {
-            const statusTimestamp = msg.messageTimestamp * 1000; // ms
-            const now = Date.now();
-
-            // TA LOGIQUE : Ignore les statuts vieux de plus de 5 secondes
-            if (now - statusTimestamp > 5000) return;
-
-            // TA LOGIQUE : Liste d’emojis pour réagir au status
-            const reactions = ["👀", "✨", "🔥", "💗", "🥰", "🧠", "⚡"];
-            const reaction = reactions[Math.floor(Math.random() * reactions.length)];
-
-            // TA LOGIQUE : Envoi de la réaction au participant
-            await sock.sendMessage(msg.key.participant, {
-                react: { text: reaction, key: msg.key }
-            });
-
-            console.log(`Réaction envoyée au status récent de ${msg.key.participant}: ${reaction}`);
+    const config = readConfig();
+    if (!config.reactstatus || !update?.messages?.length) return;
+    for (const msg of update.messages) {
+        try {
+            if (msg?.key?.remoteJid !== "status@broadcast" || !msg.message) continue;
+            const target = msg.key.participant || msg.key.remoteJid;
+            if (!target) continue;
+            const timestamp = Number(msg.messageTimestamp || 0) * 1000;
+            if (timestamp && Date.now() - timestamp > 60_000) continue;
+            const reaction = REACTIONS[Math.floor(Math.random() * REACTIONS.length)];
+            await sock.sendMessage(target, { react: { text: reaction, key: msg.key } });
+            console.log(`Réaction envoyée au status récent de ${target}: ${reaction}`);
+        } catch (error) {
+            console.error("Erreur réaction statut :", error.message);
         }
-        }
-    } catch (err) {
-        console.error("Erreur reactStatus:", err);
     }
 };

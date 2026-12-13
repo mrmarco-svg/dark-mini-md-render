@@ -26,7 +26,7 @@ module.exports = (sock) => {
         const authorization = await authorizeCommand(sock, msg, state, plugin, config);
         if (!authorization.allowed) continue;
 
-      const reactions = ["", "⚡", "💯", "❤️"];
+      const reactions = ["⚡", "💯", "❤️", "✨"];
       const reaction = reactions[Math.floor(Math.random() * reactions.length)];
 
       await sock.sendMessage(msg.key.remoteJid, {

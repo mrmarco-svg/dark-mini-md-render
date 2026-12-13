@@ -1,4 +1,5 @@
 const config = require("../config.json");
+const { panel } = require("../utils/ui");
 
 module.exports = async (sock, jid, msg) => {
     try {
@@ -9,7 +10,7 @@ module.exports = async (sock, jid, msg) => {
                     interactiveMessage: {
                         header: { title: "👹 *𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃 : 𝐒𝐔𝐏𝐏𝐎𝐑𝐓*" },
                         body: { text: "Besoin d'aide ou envie de discuter avec le créateur ? Clique sur le bouton ci-dessous." },
-                        footer: { text: "© Powered by Mr Marco " },
+                        footer: { text: "© Mr Marco" },
                         nativeFlowMessage: {
                             buttons: [
                                 {
@@ -28,7 +29,7 @@ module.exports = async (sock, jid, msg) => {
         console.error("Erreur Bouton Owner :", e);
         // Backup si le format interactif échoue (envoie un lien direct)
         await sock.sendMessage(jid, {
-            text: "👤 *Owner* : wa.me/50958243482\n\n_Le format bouton n'est pas supporté sur votre version._"
+            text: panel("CONTACT OWNER", ["👤 wa.me/50958243482", "Le format bouton n’est pas supporté sur cette version."])
         }, { quoted: msg });
     }
 };

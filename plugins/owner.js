@@ -1,4 +1,5 @@
 const config = require("../config.json");
+const { error } = require("../utils/ui");
 
 async function execute(sock, msg, args) {
     const jid = msg.key.remoteJid;
@@ -33,7 +34,7 @@ async function execute(sock, msg, args) {
 
     } catch (e) {
         console.error("Erreur Owner Plugin :", e);
-        sock.sendMessage(jid, { text: "❌ Impossible d'afficher le contact de l'Owner." });
+        sock.sendMessage(jid, { text: error("Impossible d’afficher le contact du propriétaire.") }, { quoted: msg });
     }
 }
 

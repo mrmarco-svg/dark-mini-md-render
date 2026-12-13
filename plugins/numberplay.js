@@ -1,5 +1,5 @@
 const { downloadVideo } = require("../utils/marco-xmd");
-const { progress, error } = require("../utils/ui");
+const { panel, progress, error } = require("../utils/ui");
 
 async function execute(sock, msg) {
     const jid = msg.key.remoteJid;
@@ -16,7 +16,7 @@ async function execute(sock, msg) {
         if (format === "mp3") {
             await sock.sendMessage(jid, { audio: { url: result.downloadUrl }, mimetype: "audio/mpeg", fileName: `${safeTitle}.mp3`, ptt: false }, { quoted: msg });
         } else {
-            await sock.sendMessage(jid, { video: { url: result.downloadUrl }, mimetype: "video/mp4", caption: `╭─〔 TÉLÉCHARGEMENT TERMINÉ 〕\n│ ✓ ${data.title}\n│ Format : MP4\n╰────────────────────\nSource : MARCO-XMD` }, { quoted: msg });
+            await sock.sendMessage(jid, { video: { url: result.downloadUrl }, mimetype: "video/mp4", caption: panel("TÉLÉCHARGEMENT TERMINÉ", [`✓ ${data.title}`, "Format : MP4"], "Source : MARCO-XMD") }, { quoted: msg });
         }
         delete global.tempPlay[playKey];
     } catch (errorObject) {

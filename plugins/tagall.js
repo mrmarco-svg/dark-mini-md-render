@@ -1,63 +1,33 @@
-const config = require("../config.json");
 const { getGroupContext } = require("../utils/helpers");
+const { panel, error } = require("../utils/ui");
 
 module.exports = {
     name: "tagall",
     alias: ["tag"],
     category: "group",
-    desc: "Mentionne tous les membres du groupe avec style profil et logo",
-    async execute(sock, msg, args) {
+    desc: "Mentionne tous les membres du groupe",
+    async execute(sock, msg) {
         const jid = msg.key.remoteJid;
-
-        // Vérifie si c'est un groupe
-        if (!jid.endsWith("@g.us")) {
-            return await sock.sendMessage(jid, { text: "❌ Cette commande ne fonctionne que dans un groupe !" });
-        }
-
-        // Récupère les infos du groupe
+        if (!jid.endsWith("@g.us")) return sock.sendMessage(jid, { text: error("Cette commande fonctionne uniquement dans un groupe.") }, { quoted: msg });
         const context = await getGroupContext(sock, msg);
-        if (!context?.isSenderAdmin || !context?.isBotAdmin) {
-            return await sock.sendMessage(jid, { text: "❌ Seuls les administrateurs peuvent utiliser cette commande et le bot doit être admin." }, { quoted: msg });
+        if (!context?.isSenderAdmin || !context?.isBotAdmin) return sock.sendMessage(jid, { text: error("Il faut être administrateur et le bot doit être administrateur.") }, { quoted: msg });
+        const participants = context.metadata.participants || [];
+        if (participants.length > 200) return sock.sendMessage(jid, { text: error("Ce groupe contient trop de membres pour une mention massive.") }, { quoted: msg });
+        const members = participants.map((participant) => participant.id);
+        const admins = participants.filter((participant) => participant.admin !== null).length;
+        const groupName = context.metadata.subject || "Groupe";
+        const caption = panel("MENTION DU GROUPE", [
+            `Groupe : ${groupName}`,
+            `Membres : ${participants.length}`,
+            `Administrateurs : ${admins}`,
+            "",
+            "Tous les membres sont mentionnés ci-dessous."
+        ]);
+        try {
+            await sock.sendMessage(jid, { image: { url: require("../config.json").logo }, caption, mentions: members }, { quoted: msg });
+        } catch (mediaError) {
+            console.warn("Logo tagall indisponible :", mediaError.message);
+            await sock.sendMessage(jid, { text: `${caption}\n\n${members.map((member) => `@${member.split("@")[0]}`).join(" ")}`, mentions: members }, { quoted: msg });
         }
-        const groupMetadata = context.metadata;
-        const participants = groupMetadata.participants;
-        if (participants.length > 200) {
-            return await sock.sendMessage(jid, { text: "❌ Ce groupe contient trop de membres pour une mention massive." }, { quoted: msg });
-        }
-        const groupName = groupMetadata.subject || "Nom du groupe inconnu";
-
-        // Séparer les admins
-        const admins = participants.filter(p => p.admin !== null);
-        const members = participants.map(p => p.id);
-
-        // Bloc profil du groupe
-        let texte = `> ╭━━━━━━━━━━━━━━━━⬣
-> ┃➤  *TAG ALL* ⚡
-> ╰━━━━━━━━━━━━━━━━⬣
-> ╭━━━━━━━━━━━━━━━━⬣
-> ┃➤  group : ${groupName}
-> ┃➤  membres: ${participants.length}
-> ┃➤  admin : ${admins.length}
-> ┃➤  Actif : ${participants.length}
-> ┃➤  Message: ${msg.message?.conversation || msg.message?.extendedTextMessage?.text || "—"}
-> ┃➤  user : @${msg.key.participant?.split("@")[0] || "—"}
-> ╰━━━━━━━━━━━━━━━━⬣
-`;
-
-        // Ajouter chaque membre dans son propre bloc
-        members.forEach(m => {
-            texte += `> ╭━━━━━━━━━━━━━━━━⬣
-> ┃➤  @${m.split("@")[0]}
-> ╰━━━━━━━━━━━━━━━━⬣
-> Powered by ©Mr Marco
-`;
-        });
-
-        // Envoi du message avec logo et mentions
-        await sock.sendMessage(jid, {
-            image: { url: config.logo },
-            caption: texte,
-            mentions: members
-        });
     }
 };

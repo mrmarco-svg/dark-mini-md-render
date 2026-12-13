@@ -1,5 +1,6 @@
 const config = require("../config.json");
 const { readConfig } = require("../utils/helpers");
+const { panel } = require("../utils/ui");
 module.exports = (sock) => {
     sock.ev.on("group-participants.update", async (update) => {
         // --- FILTRE ON/OFF ---
@@ -14,7 +15,7 @@ module.exports = (sock) => {
                 if (action === "add") {
                     await sock.sendMessage(id, {
                         image: { url: config.logowelcome },
-                        caption: `> ╭━━━━━━━━━━━━━━━━━━━━━⬣\n> ┃➥ ✨ 𝐁𝐢𝐞𝐧𝐯𝐞𝐧𝐮𝐞 @${user.split("@")[0]} \n> ┣━━━━━━━━━━━━━━━━━━━━━⬣\n> ┃➥ 𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃 𝐯𝐨𝐮𝐬 𝐬𝐨𝐮𝐡𝐚𝐢𝐭𝐞 𝐥𝐚 𝐛𝐢𝐞𝐧𝐯𝐞𝐧𝐮𝐞 👹⚡\n> ┃➥ 𝐟𝐚𝐢𝐬 𝐭𝐨𝐢 𝐩𝐥𝐞𝐢𝐧 𝐝'𝐚𝐦𝐢(𝐞)𝐬 😉\n> ╰━━━━━━━━━━━━━━━━━━━━━⬣\n> Powered by ©Mr Marco`,
+                        caption: panel("BIENVENUE", [`✨ @${user.split("@")[0]}`, "DARK-MINI-MD te souhaite la bienvenue.", "Amuse-toi bien dans le groupe."], "© Mr Marco"),
                         mentions: [user]
                     });
                 }
@@ -22,7 +23,7 @@ module.exports = (sock) => {
                 if (action === "remove") {
                     await sock.sendMessage(id, {
                         image: { url: config.logogoodbye },
-                        caption: `> ╭━━━━━━━━━━━━━━━━━━━━━⬣\n> ┃➥ ❌ 𝐀𝐮 𝐫𝐞𝐯𝐨𝐢𝐫 @${user.split("@")[0]} \n> ┣━━━━━━━━━━━━━━━━━━━━━⬣\n> ┃➥ 𝐔𝐧 𝐦𝐞𝐦𝐛𝐫𝐞 𝐚 𝐪𝐮𝐢𝐭𝐭𝐞́ 𝐥𝐞 𝐠𝐫𝐨𝐮𝐩𝐞.\n> ┃➥ 𝐃𝐀𝐑𝐊-𝐌𝐈𝐍𝐈-𝐌𝐃 𝐫𝐞𝐬𝐭𝐞 𝐬𝐭𝐫𝐨𝐧𝐠 👹⚡\n> ╰━━━━━━━━━━━━━━━━━━━━━⬣\n> Powered by ©Mr Marco`,
+                        caption: panel("DÉPART", [`× @${user.split("@")[0]}`, "Un membre a quitté le groupe."], "© Mr Marco"),
                         mentions: [user]
                     });
                 }
@@ -32,4 +33,3 @@ module.exports = (sock) => {
         }
     });
 };
-
