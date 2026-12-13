@@ -16,7 +16,7 @@ function readConfig() {
 function normalizeJid(jid) {
   if (!jid) return "";
   const [user, server] = String(jid).split("@");
-  return `${user.split(":")[0]}@${server || "s.whatsapp.net"}`;
+  return `${user.split(":")[0]}@${String(server || "s.whatsapp.net").toLowerCase()}`;
 }
 
 function jidNumber(jid) {
@@ -40,7 +40,10 @@ function getMessageJids(msg) {
   return [...new Set([
     getSenderJid(msg),
     normalizeJid(msg?.key?.participant),
-    normalizeJid(msg?.key?.remoteJid)
+    normalizeJid(msg?.key?.remoteJid),
+    normalizeJid(msg?.key?.participantAlt),
+    normalizeJid(msg?.key?.remoteJidAlt),
+    normalizeJid(msg?.key?.senderPn)
   ].filter(Boolean))];
 }
 
@@ -51,8 +54,7 @@ function configuredOwnerNumbers(config = readConfig()) {
 function numbersMatch(left, right) {
   const a = normalizePhone(left);
   const b = normalizePhone(right);
-  if (!a || !b) return false;
-  return a === b || (a.length >= 7 && b.length >= 7 && (a.endsWith(b) || b.endsWith(a)));
+  return Boolean(a && b && a === b);
 }
 
 function identityMatches(jids, candidates) {
@@ -77,12 +79,54 @@ function sessionIdentityJids(state) {
 
 function isSessionOwner(msg, state) {
   if (!state) return false;
-  if (msg?.key?.fromMe) return true;
   return identityMatches(getMessageJids(msg), sessionIdentityJids(state));
 }
 
 function canUseSession(msg, state, config = readConfig()) {
   return isGlobalOwner(msg, config) || isSessionOwner(msg, state);
+}
+
+const COMMAND_PERMISSIONS = Object.freeze({
+  control: "global-owner",
+  sessions: "session-owner",
+  kickall: "session-owner",
+  close: "admin",
+  open: "admin",
+  kick: "admin",
+  promote: "admin",
+  demote: "admin",
+  tagall: "admin",
+  hidetag: "admin"
+});
+
+function getCommandPermission(plugin) {
+  return plugin?.permission || COMMAND_PERMISSIONS[plugin?.name] || "public";
+}
+
+async function authorizeCommand(sock, msg, state, plugin, config = readConfig()) {
+  const permission = getCommandPermission(plugin);
+  if (permission === "public") return { allowed: true, permission };
+  if (permission === "global-owner") {
+    return { allowed: isGlobalOwner(msg, config), permission };
+  }
+  if (permission === "session-owner") {
+    return { allowed: canUseSession(msg, state, config), permission };
+  }
+  if (permission === "admin") {
+    const context = await getGroupContext(sock, msg);
+    return { allowed: Boolean(context?.isSenderAdmin && context?.isBotAdmin), permission, context };
+  }
+  return { allowed: false, permission };
+}
+
+function isProtectedParticipant(jid, state, config = readConfig(), sock = null) {
+  const candidate = normalizeJid(jid);
+  if (!candidate) return false;
+  if (configuredOwnerNumbers(config).some((owner) => numbersMatch(jidNumber(candidate), owner))) return true;
+  const sessionIdentities = sessionIdentityJids(state).map(normalizeJid);
+  if (sessionIdentities.includes(candidate)) return true;
+  const botJid = normalizeJid(sock?.user?.id || state?.whatsappJid);
+  return Boolean(botJid && botJid === candidate);
 }
 
 function isAdmin(participant) {
@@ -96,7 +140,7 @@ async function getGroupContext(sock, msg) {
   const participants = metadata.participants || [];
   const sender = getSenderJid(msg);
   const bot = getBotJid(sock);
-  const find = (target) => participants.find((p) => normalizeJid(p.id) === target);
+  const find = (target) => participants.find((p) => identityMatches([target], [p.id, p.jid, p.lid, p.phoneNumber]));
   return {
     jid,
     metadata,
@@ -154,6 +198,10 @@ module.exports = {
   isGlobalOwner,
   isSessionOwner,
   canUseSession,
+  COMMAND_PERMISSIONS,
+  getCommandPermission,
+  authorizeCommand,
+  isProtectedParticipant,
   getGroupContext,
   extractText,
   getQuotedContext,

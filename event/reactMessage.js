@@ -1,22 +1,30 @@
-const config = require("../config.json");
+const { readConfig, extractText, isGlobalOwner, isSessionOwner, authorizeCommand } = require("../utils/helpers");
 
 module.exports = (sock) => {
   sock.ev.on("messages.upsert", async ({ messages }) => {
     try {
       for (const msg of messages || []) {
-      if (!msg || !msg.message || msg.key.fromMe) continue;
-      if (msg.key.fromMe) return; // éviter les boucles de réaction
+        if (!msg?.message || msg.key.fromMe) continue;
+        const config = readConfig();
+        const state = global.sessionStates?.get(sock.sessionId);
+        const privateMode = config.publicmode === false;
+        if (privateMode && !isGlobalOwner(msg, config) && !isSessionOwner(msg, state)) continue;
 
-      const texte =
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text ||
-        msg.message.imageMessage?.caption ||
-        msg.message.videoMessage?.caption;
+        const texte = extractText(msg).trim();
+        if (!texte) continue;
 
-      if (!texte) return;
-
-      const usedPrefix = config.prefixes.find(p => texte.startsWith(p));
-      if (!usedPrefix) return;
+        const usedPrefix = (config.prefixes || []).find(p => texte.startsWith(p));
+        if (!usedPrefix) continue;
+        const tokens = texte.slice(usedPrefix.length).trim().split(/\s+/).filter(Boolean);
+        const requested = (tokens.shift() || "").toLowerCase();
+        const plugins = global.plugins || {};
+        const command = plugins[requested]
+          ? requested
+          : Object.entries(plugins).find(([, plugin]) => plugin?.alias?.map(alias => alias.toLowerCase()).includes(requested))?.[0];
+        const plugin = command ? plugins[command] : null;
+        if (!plugin) continue;
+        const authorization = await authorizeCommand(sock, msg, state, plugin, config);
+        if (!authorization.allowed) continue;
 
       const reactions = ["", "⚡", "💯", "❤️"];
       const reaction = reactions[Math.floor(Math.random() * reactions.length)];

@@ -1,4 +1,5 @@
 const config = require("../config.json");
+const { getGroupContext } = require("../utils/helpers");
 
 module.exports = {
     name: "tagall",
@@ -14,8 +15,15 @@ module.exports = {
         }
 
         // Récupère les infos du groupe
-        const groupMetadata = await sock.groupMetadata(jid);
+        const context = await getGroupContext(sock, msg);
+        if (!context?.isSenderAdmin || !context?.isBotAdmin) {
+            return await sock.sendMessage(jid, { text: "❌ Seuls les administrateurs peuvent utiliser cette commande et le bot doit être admin." }, { quoted: msg });
+        }
+        const groupMetadata = context.metadata;
         const participants = groupMetadata.participants;
+        if (participants.length > 200) {
+            return await sock.sendMessage(jid, { text: "❌ Ce groupe contient trop de membres pour une mention massive." }, { quoted: msg });
+        }
         const groupName = groupMetadata.subject || "Nom du groupe inconnu";
 
         // Séparer les admins

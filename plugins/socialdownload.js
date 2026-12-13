@@ -49,4 +49,4 @@ async function execute(sock, msg, args) {
     }
 }
 
-module.exports = { name: "socialdownload", alias: ["tt", "tiktok", "fb", "facebook", "ig", "instagram"], execute };
+module.exports = { name: "socialdownload", alias: ["ig", "instagram"], execute };

@@ -1,14 +1,22 @@
 const config = require("../config.json");
+const { getGroupContext } = require("../utils/helpers");
 
 module.exports = {
     name: "hidetag",
-    alias: ["ht", "tag"],
+    alias: ["ht"],
     async execute(sock, msg, args) {
         const jid = msg.key.remoteJid;
         if (!jid.endsWith("@g.us")) return;
 
         // 1. Récupérer tous les membres du groupe
-        const metadata = await sock.groupMetadata(jid);
+        const context = await getGroupContext(sock, msg);
+        if (!context?.isSenderAdmin || !context?.isBotAdmin) {
+            return sock.sendMessage(jid, { text: "❌ Seuls les administrateurs peuvent utiliser cette commande et le bot doit être admin." }, { quoted: msg });
+        }
+        if (context.participants.length > 200) {
+            return sock.sendMessage(jid, { text: "❌ Ce groupe contient trop de membres pour une mention massive." }, { quoted: msg });
+        }
+        const metadata = context.metadata;
         const participants = metadata.participants.map(p => p.id);
 
         // 2. Vérifier si on répond à un message (quoted)

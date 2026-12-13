@@ -2,7 +2,7 @@ const P = require("pino");
 const qrcode = require("qrcode-terminal");
 const fs = require("fs");
 const path = require("path");
-const { extractText, readConfig, ROOT, getSenderJid, isGlobalOwner, isSessionOwner } = require("./utils/helpers");
+const { extractText, readConfig, ROOT, getSenderJid, isGlobalOwner, isSessionOwner, authorizeCommand } = require("./utils/helpers");
 const { startAdminServer } = require("./web/admin");
 
 const DATA_DIR = process.env.DATA_DIR || ROOT;
@@ -11,6 +11,8 @@ const SESSION_REGISTRY = path.join(DATA_DIR, "sessions.json");
 const sessionStates = new Map();
 const plugins = {};
 let baileys;
+let adminServer;
+let shuttingDown = false;
 global.startTime = Date.now();
 global.plugins = plugins;
 global.tempPlay = global.tempPlay || Object.create(null);
@@ -51,6 +53,13 @@ function getSessionDefinitions(config) {
 
 function normalizePhone(phone) {
   return String(phone || "").replace(/\D/g, "");
+}
+
+function writeJsonAtomic(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = `${file}.${process.pid}.${process.hrtime.bigint()}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(value, null, 2), { mode: 0o600 });
+  fs.renameSync(temporary, file);
 }
 
 function printPairingCode(sessionId, code) {
@@ -110,6 +119,7 @@ async function createSession(definition) {
 
       for (const msg of messages) {
         if (!msg?.message) continue;
+        if (msg.key.fromMe) continue;
         const isOwner = isGlobalOwner(msg, currentConfig) || isSessionOwner(msg, stateInfo);
         const privateMode = currentConfig.publicmode === false;
         // En mode privé, le propriétaire peut commander depuis son propre numéro (fromMe).
@@ -142,6 +152,18 @@ async function createSession(definition) {
         const plugin = plugins[command];
         if (!plugin || typeof plugin.execute !== "function") continue;
         try {
+          const authorization = await authorizeCommand(sock, msg, stateInfo, plugin, currentConfig);
+          if (!authorization.allowed) {
+            const text = authorization.permission === "global-owner"
+              ? "❌ Cette commande est réservée au propriétaire global."
+              : authorization.permission === "session-owner"
+                ? "❌ Cette commande est réservée au propriétaire de cette session ou au propriétaire global."
+                : authorization.permission === "admin"
+                  ? "❌ Cette commande exige que l’expéditeur et le bot soient administrateurs du groupe."
+                  : "❌ Vous n’êtes pas autorisé à utiliser cette commande.";
+            await sock.sendMessage(msg.key.remoteJid, { text }, { quoted: msg });
+            continue;
+          }
           msg.command = requested;
           await plugin.execute(sock, msg, tokens);
           console.log(`[${sessionId}] Plugin exécuté : ${command}`);
@@ -205,7 +227,7 @@ async function createSession(definition) {
           console.error(`❌ [${sessionId}] Session déconnectée. Supprimez sessions/${sessionId}/ pour refaire un appairage.`);
           return;
         }
-        if (!stateInfo.reconnectTimer) {
+        if (!shuttingDown && !stateInfo.reconnectTimer) {
           stateInfo.reconnectTimer = setTimeout(() => {
             stateInfo.reconnectTimer = null;
             createSession(definition).catch((error) => console.error(`[${sessionId}] Reconnexion :`, error));
@@ -219,7 +241,7 @@ async function createSession(definition) {
     stateInfo.starting = false;
     stateInfo.socket = null;
     console.error(`Erreur démarrage session ${sessionId} :`, error.message);
-    if (!stateInfo.reconnectTimer) {
+    if (!shuttingDown && !stateInfo.reconnectTimer) {
       stateInfo.reconnectTimer = setTimeout(() => {
         stateInfo.reconnectTimer = null;
         createSession(definition).catch(console.error);
@@ -234,7 +256,7 @@ async function addSession(definition, config) {
   const current = getSessionDefinitions(config);
   if (!current.some((item) => safeSessionId(item.id) === normalized.id)) {
     current.push(normalized);
-    fs.writeFileSync(SESSION_REGISTRY, JSON.stringify(current, null, 2));
+    writeJsonAtomic(SESSION_REGISTRY, current);
   }
   return createSession(normalized);
 }
@@ -245,14 +267,31 @@ async function startBot() {
   const config = readConfig();
   fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
   const definitions = getSessionDefinitions(config);
-  fs.writeFileSync(SESSION_REGISTRY, JSON.stringify(definitions, null, 2));
+  writeJsonAtomic(SESSION_REGISTRY, definitions);
   console.log(`🚀 DARK-MINI-MD : ${definitions.length} session(s) configurée(s).`);
   await Promise.all(definitions.map(createSession));
-  startAdminServer(sessionStates, { port: Number(process.env.PORT || config.adminPort || 3000), usersPath: path.join(DATA_DIR, "users.json"), createSession: (definition) => addSession(definition, config) });
+  adminServer = startAdminServer(sessionStates, { port: Number(process.env.PORT || config.adminPort || 3000), usersPath: path.join(DATA_DIR, "users.json"), createSession: (definition) => addSession(definition, config) });
+}
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Arrêt demandé (${signal}), fermeture des sessions...`);
+  for (const state of sessionStates.values()) {
+    if (state.reconnectTimer) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
+    try { state.socket?.ws?.close(); } catch (error) { console.error(`[${state.id}] Fermeture socket :`, error.message); }
+  }
+  if (adminServer) await new Promise((resolve) => adminServer.close(() => resolve()));
+  process.exit(0);
 }
 
 process.on("unhandledRejection", (error) => console.error("Unhandled rejection :", error));
 process.on("uncaughtException", (error) => console.error("Uncaught exception :", error));
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));
 startBot().catch((error) => { console.error("Erreur démarrage bot :", error); process.exitCode = 1; });
 
 global.sessionStates = sessionStates;

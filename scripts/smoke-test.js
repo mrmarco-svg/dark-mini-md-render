@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
-const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession } = require("../utils/helpers");
+const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
 
 (async () => {
   const config = readConfig();
@@ -13,16 +13,29 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession } 
   assert(isSessionOwner({ key: { remoteJid: "1234567890@s.whatsapp.net", fromMe: false } }, session), "owner de session non reconnu");
   assert(isSessionOwner({ key: { remoteJid: "555555555555@lid", fromMe: false } }, session), "owner LID non reconnu");
   assert(!canUseSession({ key: { remoteJid: "9999999999@s.whatsapp.net", fromMe: false } }, session, config), "usurpation de session acceptée");
-  assert(isSessionOwner({ key: { remoteJid: "someone@s.whatsapp.net", fromMe: true } }, session), "message fromMe refusé");
+  assert(!isSessionOwner({ key: { remoteJid: "someone@s.whatsapp.net", fromMe: true } }, session), "fromMe ne doit pas accorder un owner implicite");
+  assert(isSessionOwner({ key: { remoteJid: "1234567890@s.whatsapp.net", fromMe: true } }, session), "identité de session reconnue");
   const pluginsDir = path.join(__dirname, "..", "plugins");
   for (const file of fs.readdirSync(pluginsDir).filter((name) => name.endsWith(".js"))) {
     const plugin = require(path.join(pluginsDir, file));
     assert(plugin && typeof plugin.execute === "function", `${file} ne fournit pas execute()`);
   }
   const social = require(path.join(pluginsDir, "socialdownload.js"));
-  for (const alias of ["tt", "tiktok", "fb", "facebook", "ig", "instagram"]) {
+  for (const alias of ["ig", "instagram"]) {
     assert(social.alias.includes(alias), `alias social manquant: ${alias}`);
   }
+  const aliasOwners = new Map();
+  for (const file of fs.readdirSync(pluginsDir).filter((name) => name.endsWith(".js"))) {
+    const plugin = require(path.join(pluginsDir, file));
+    for (const alias of plugin.alias || []) {
+      const previous = aliasOwners.get(alias);
+      assert(!previous, `collision alias ${alias}: ${previous} / ${file}`);
+      aliasOwners.set(alias, file);
+    }
+  }
+  assert(getCommandPermission(require(path.join(pluginsDir, "control.js"))) === "global-owner", "permission control invalide");
+  assert(getCommandPermission(require(path.join(pluginsDir, "sessions.js"))) === "session-owner", "permission sessions invalide");
+  assert(getCommandPermission(require(path.join(pluginsDir, "ping.js"))) === "public", "permission ping invalide");
   const ui = require(path.join(__dirname, "..", "utils", "ui.js"));
   for (const name of ["panel", "error", "info", "progress", "success"]) {
     assert(typeof ui[name] === "function", `rendu UI manquant: ${name}`);
@@ -37,6 +50,12 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession } 
   const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
   assert(indexSource.includes("global.tempPlay?.[playKey]"), "routage play 1/2 absent");
   assert(indexSource.includes('msg.command = "numberplay"'), "commande numberplay non routée");
+  assert(indexSource.includes("function writeJsonAtomic"), "registre sessions non écrit atomiquement");
+  assert(indexSource.includes('process.once("SIGTERM"'), "arrêt SIGTERM absent");
+  assert(indexSource.includes('process.once("SIGINT"'), "arrêt SIGINT absent");
+  const render = fs.readFileSync(path.join(__dirname, "..", "render.yaml"), "utf8");
+  assert(render.includes("plan: 0.5c-512mb"), "plan Render persistant absent");
+  assert(render.includes("value: /data") && render.includes("mountPath: /data"), "DATA_DIR et disque Render non alignés");
   for (const file of ["tiktok.js", "facebook.js", "youtub.js", "video.js"]) {
     const source = fs.readFileSync(path.join(pluginsDir, file), "utf8");
     assert(source.includes("marco-xmd") || source.includes("socialdownload"), `${file} n'utilise pas MARCO-XMD`);
