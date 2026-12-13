@@ -47,6 +47,7 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, g
   const aiSource = fs.readFileSync(path.join(pluginsDir, "ai.js"), "utf8");
   assert(aiSource.includes("OPENAI_API_KEY") && aiSource.includes("XAI_API_KEY") && aiSource.includes("GROQ_API_KEY"), "fallback OpenAI/Grok/Groq absent");
   assert(aiSource.includes("chat/completions"), "API compatible chat/completions absente");
+  assert(aiSource.includes("/^gsk_/i.test(configuredKey)"), "protection clé Groq vers xAI absente");
   const indexSource = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
   assert(indexSource.includes("global.tempPlay?.[playKey]"), "routage play 1/2 absent");
   assert(indexSource.includes('msg.command = "numberplay"'), "commande numberplay non routée");

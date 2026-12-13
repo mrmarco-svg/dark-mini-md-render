@@ -50,7 +50,10 @@ async function askProvider(provider, query) {
 async function askWithFallback(query) {
     const errors = [];
     for (const provider of PROVIDERS) {
-        if (!process.env[provider.key]) continue;
+        const configuredKey = process.env[provider.key];
+        if (!configuredKey) continue;
+        // Les clés Groq commencent par gsk_. Ne jamais envoyer une telle clé à l’API xAI.
+        if (provider.key === "XAI_API_KEY" && /^gsk_/i.test(configuredKey)) continue;
         try {
             return await askProvider(provider, query);
         } catch (providerError) {
