@@ -40,6 +40,10 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, g
   }
   const controlSource = fs.readFileSync(path.join(pluginsDir, "control.js"), "utf8");
   assert(controlSource.includes("on|off") && controlSource.includes("persistConfig"), "contrôles on/off non persistants");
+  const menuSource = fs.readFileSync(path.join(pluginsDir, "menu.js"), "utf8");
+  for (const command of ["public on", "public off", "private on", "private off", "reactstatus on", "reactstatus off"]) {
+    assert(menuSource.includes(command), `commande absente du menu: ${command}`);
+  }
   assert(getCommandPermission(require(path.join(pluginsDir, "sessions.js"))) === "session-owner", "permission sessions invalide");
   assert(getCommandPermission(require(path.join(pluginsDir, "ping.js"))) === "public", "permission ping invalide");
   const ui = require(path.join(__dirname, "..", "utils", "ui.js"));

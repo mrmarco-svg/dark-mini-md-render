@@ -26,7 +26,7 @@ module.exports = {
         const prefix = currentConfig.prefixes?.[0] || "!";
         const dev = config.dev || "©Mr Marco";
         const version = config.version || "1.0.0";
-        const mode = currentConfig.mode || "privé";
+        const mode = currentConfig.publicmode === false ? "privé" : "public";
         const pluginsCount = Object.keys(global.plugins || {}).length;
         const sessions = global.sessionStates ? global.sessionStates.size : 0;
         const uptime = duration(Date.now() - (global.startTime || Date.now()));
@@ -55,7 +55,9 @@ ${section("MUSIQUE ET VIDÉOS", "♫", ["play", "song", "lyrics", "tt", "fb", "i
 
 ${section("GROUPES", "◆", ["tagall", "hidetag", "antilink", "kick", "promote", "demote", "mute", "unmute"], prefix)}
 
-${section("OUTILS IA", "✦", ["ai", "gpt", "ask", "bot"], prefix)}
+        ${section("OUTILS IA", "✦", ["ai", "gpt", "ask", "bot"], prefix)}
+
+${section("CONFIGURATION", "⚙", ["public on", "public off", "private on", "private off", "reactstatus on", "reactstatus off"], prefix)}
 
 ${section("AUTRES OUTILS", "◇", ["sticker", "info", "viewonce"], prefix)}
 
