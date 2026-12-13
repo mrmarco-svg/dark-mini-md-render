@@ -13,6 +13,12 @@ const PROVIDERS = [
         key: "XAI_API_KEY",
         baseUrl: String(process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(/\/$/, ""),
         model: process.env.XAI_MODEL || "grok-4.7"
+    },
+    {
+        name: "Groq",
+        key: "GROQ_API_KEY",
+        baseUrl: String(process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, ""),
+        model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile"
     }
 ];
 
@@ -75,7 +81,7 @@ module.exports = {
             }, { quoted: msg });
         } catch (providerError) {
             console.error("Erreur IA :", providerError.message);
-            await sock.sendMessage(jid, { text: error("Aucun fournisseur IA n’est disponible. Configure OPENAI_API_KEY ou XAI_API_KEY dans Render.") }, { quoted: msg });
+            await sock.sendMessage(jid, { text: error("Aucun fournisseur IA n’est disponible. Configure OPENAI_API_KEY, XAI_API_KEY ou GROQ_API_KEY dans Render.") }, { quoted: msg });
         }
     }
 };
