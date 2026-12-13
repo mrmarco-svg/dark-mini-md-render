@@ -130,7 +130,7 @@ function isProtectedParticipant(jid, state, config = readConfig(), sock = null) 
 }
 
 function isAdmin(participant) {
-  return Boolean(participant?.admin);
+  return participant?.admin === "admin" || participant?.admin === "superadmin" || participant?.admin === true;
 }
 
 async function getGroupContext(sock, msg) {
@@ -138,19 +138,24 @@ async function getGroupContext(sock, msg) {
   if (!jid?.endsWith("@g.us")) return null;
   const metadata = await sock.groupMetadata(jid);
   const participants = metadata.participants || [];
+  const senderJids = getMessageJids(msg);
   const sender = getSenderJid(msg);
   const bot = getBotJid(sock);
-  const find = (target) => participants.find((p) => identityMatches([target], [p.id, p.jid, p.lid, p.phoneNumber]));
+  const botJids = [sock?.user?.id, sock?.user?.lid, sock?.user?.phoneNumber, sock?.user?.jid].filter(Boolean);
+  const participantJids = (participant) => [participant?.id, participant?.jid, participant?.lid, participant?.phoneNumber].filter(Boolean);
+  const find = (targets) => participants.find((participant) => identityMatches(Array.isArray(targets) ? targets : [targets], participantJids(participant)));
+  const senderParticipant = find(senderJids);
+  const botParticipant = find(botJids);
   return {
     jid,
     metadata,
     participants,
     sender,
     bot,
-    senderParticipant: find(sender),
-    botParticipant: find(bot),
-    isSenderAdmin: isAdmin(find(sender)),
-    isBotAdmin: isAdmin(find(bot))
+    senderParticipant,
+    botParticipant,
+    isSenderAdmin: isAdmin(senderParticipant),
+    isBotAdmin: isAdmin(botParticipant)
   };
 }
 

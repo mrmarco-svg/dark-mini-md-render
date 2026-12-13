@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
-const { readConfig, extractText, getQuotedMessage, isGlobalOwner, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
+const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwner, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
 
 (async () => {
   const config = readConfig();
@@ -19,6 +19,16 @@ const { readConfig, extractText, getQuotedMessage, isGlobalOwner, isSessionOwner
   assert(!canUseSession({ key: { remoteJid: "9999999999@s.whatsapp.net", fromMe: false } }, session, config), "usurpation de session acceptée");
   assert(!isSessionOwner({ key: { remoteJid: "someone@s.whatsapp.net", fromMe: true } }, session), "fromMe ne doit pas accorder un owner implicite");
   assert(isSessionOwner({ key: { remoteJid: "1234567890@s.whatsapp.net", fromMe: true } }, session), "identité de session reconnue");
+  const groupSock = {
+    user: { id: "999999@lid", lid: "999999@lid", phoneNumber: "50999999999" },
+    groupMetadata: async () => ({ participants: [
+      { id: "555555@lid", jid: "50955555555@s.whatsapp.net", admin: "admin" },
+      { id: "999999@lid", jid: "50999999999@s.whatsapp.net", admin: "admin" }
+    ] })
+  };
+  const groupAdmin = { key: { remoteJid: "123@g.us", participant: "555555@lid", participantAlt: "50955555555@s.whatsapp.net" }, message: { conversation: ".mute" } };
+  const groupContext = await getGroupContext(groupSock, groupAdmin);
+  assert(groupContext.isSenderAdmin && groupContext.isBotAdmin, "administrateur LID/JID non détecté");
   const pluginsDir = path.join(__dirname, "..", "plugins");
   for (const file of fs.readdirSync(pluginsDir).filter((name) => name.endsWith(".js"))) {
     const plugin = require(path.join(pluginsDir, file));
