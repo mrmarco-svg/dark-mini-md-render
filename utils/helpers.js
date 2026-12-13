@@ -154,14 +154,29 @@ async function getGroupContext(sock, msg) {
   };
 }
 
+function unwrapMessage(message = {}) {
+  let current = message;
+  for (let index = 0; index < 5; index += 1) {
+    const wrapper = current?.ephemeralMessage || current?.viewOnceMessage || current?.viewOnceMessageV2 || current?.documentWithCaptionMessage;
+    if (!wrapper?.message) break;
+    current = wrapper.message;
+  }
+  return current || {};
+}
+
 function extractText(msg) {
-  const message = msg?.message || {};
+  const message = unwrapMessage(msg?.message);
   return message.conversation || message.extendedTextMessage?.text ||
     message.imageMessage?.caption || message.videoMessage?.caption || "";
 }
 
 function getQuotedContext(msg) {
-  return msg?.message?.extendedTextMessage?.contextInfo || {};
+  const message = unwrapMessage(msg?.message);
+  return message.extendedTextMessage?.contextInfo || message.imageMessage?.contextInfo || message.videoMessage?.contextInfo || message.audioMessage?.contextInfo || {};
+}
+
+function getQuotedMessage(msg) {
+  return getQuotedContext(msg).quotedMessage || null;
 }
 
 function getTargetJids(msg) {
@@ -205,6 +220,7 @@ module.exports = {
   getGroupContext,
   extractText,
   getQuotedContext,
+  getQuotedMessage,
   getTargetJids,
   apiUrl
 };

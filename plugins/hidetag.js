@@ -1,4 +1,4 @@
-const { getGroupContext } = require("../utils/helpers");
+const { getGroupContext, getQuotedContext, getQuotedMessage } = require("../utils/helpers");
 const { panel, error } = require("../utils/ui");
 
 module.exports = {
@@ -11,9 +11,9 @@ module.exports = {
         if (!context?.isSenderAdmin || !context?.isBotAdmin) return sock.sendMessage(jid, { text: error("Il faut être administrateur et le bot doit être administrateur.") }, { quoted: msg });
         if (context.participants.length > 200) return sock.sendMessage(jid, { text: error("Ce groupe contient trop de membres pour une mention massive.") }, { quoted: msg });
         const participants = context.metadata.participants.map((participant) => participant.id);
-        const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const quoted = getQuotedMessage(msg);
         if (quoted) {
-            await sock.sendMessage(jid, { forward: { key: msg.message.extendedTextMessage.contextInfo.stanzaId, message: quoted }, contextInfo: { mentionedJid: participants, forwardingScore: 1, isForwarded: true } });
+            await sock.sendMessage(jid, { forward: { key: getQuotedContext(msg).stanzaId, message: quoted }, contextInfo: { mentionedJid: participants, forwardingScore: 1, isForwarded: true } });
         } else {
             const text = args.join(" ").trim();
             await sock.sendMessage(jid, { text: panel("ANNONCE GROUPE", [text || "Notification de groupe"]), mentions: participants }, { quoted: msg });

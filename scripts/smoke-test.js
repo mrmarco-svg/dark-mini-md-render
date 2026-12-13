@@ -1,12 +1,16 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
-const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
+const { readConfig, extractText, getQuotedMessage, isGlobalOwner, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
 
 (async () => {
   const config = readConfig();
   assert(Array.isArray(config.prefixes) && config.prefixes.length > 0, "prefixes manquants");
   assert(extractText({ message: { conversation: "!ping" } }) === "!ping", "extractText invalide");
+  const quotedFixture = { imageMessage: { viewOnce: true, mimetype: "image/jpeg" } };
+  const wrappedReply = { message: { ephemeralMessage: { message: { extendedTextMessage: { text: ".vv", contextInfo: { quotedMessage: quotedFixture, stanzaId: "quoted-1" } } } } } };
+  assert(extractText(wrappedReply) === ".vv", "extractText ne déballe pas les messages encapsulés");
+  assert(getQuotedMessage(wrappedReply) === quotedFixture, "message cité non détecté dans une réponse");
   const globalOwner = { key: { remoteJid: `${config.owner[0]}@s.whatsapp.net`, fromMe: false }, message: { conversation: "!sessions" } };
   const session = { whatsappJids: ["1234567890@s.whatsapp.net", "555555555555@lid"] };
   assert(isGlobalOwner(globalOwner, config), "owner global non reconnu");
@@ -53,6 +57,7 @@ const { readConfig, extractText, isGlobalOwner, isSessionOwner, canUseSession, g
   const viewonce = require(path.join(pluginsDir, "viewonce.js"));
   assert(viewonce.alias.includes("vv") && viewonce.alias.includes("v") && viewonce.alias.includes("vvp"), "aliases viewonce .vv/.v/.vvp manquants");
   const viewonceSource = fs.readFileSync(path.join(pluginsDir, "viewonce.js"), "utf8");
+  assert(viewonceSource.includes("getQuotedMessage"), "viewonce n'utilise pas la détection de réponse robuste");
   assert(viewonceSource.includes('String(msg.command || "").toLowerCase() === "vvp"'), "destination privée .vvp absente");
   const aiSource = fs.readFileSync(path.join(pluginsDir, "ai.js"), "utf8");
   assert(aiSource.includes("OPENAI_API_KEY") && aiSource.includes("XAI_API_KEY") && aiSource.includes("GROQ_API_KEY"), "fallback OpenAI/Grok/Groq absent");

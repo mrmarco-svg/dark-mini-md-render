@@ -1,12 +1,13 @@
 const { Sticker, StickerTypes } = require("wa-sticker-formatter");
 const { error } = require("../utils/ui");
+const { getQuotedMessage } = require("../utils/helpers");
 let downloadContentFromMessage;
 const baileysReady = import("@whiskeysockets/baileys").then((mod) => { downloadContentFromMessage = mod.downloadContentFromMessage; });
 
 async function execute(sock, msg) {
     await baileysReady;
     const jid = msg.key.remoteJid;
-    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage || msg.message;
+    const quoted = getQuotedMessage(msg) || msg.message;
     const img = quoted?.imageMessage || quoted?.viewOnceMessageV2?.message?.imageMessage || quoted?.viewOnceMessage?.message?.imageMessage;
     const vid = quoted?.videoMessage || quoted?.viewOnceMessageV2?.message?.videoMessage || quoted?.viewOnceMessage?.message?.videoMessage;
     if (!img && !vid) return sock.sendMessage(jid, { text: error("Réponds à une photo ou une vidéo.") }, { quoted: msg });

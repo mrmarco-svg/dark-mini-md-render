@@ -1,6 +1,7 @@
 let downloadContentFromMessage;
 const baileysReady = import("@whiskeysockets/baileys").then((mod) => { downloadContentFromMessage = mod.downloadContentFromMessage; });
 const { panel, error, progress } = require("../utils/ui");
+const { getQuotedMessage } = require("../utils/helpers");
 
 async function execute(sock, msg, args) {
     await baileysReady;
@@ -9,12 +10,12 @@ async function execute(sock, msg, args) {
     const destination = privateMode ? (msg.key.participant || msg.key.remoteJid) : jid;
     const destinationOptions = destination === jid ? { quoted: msg } : {};
 
-    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const quoted = getQuotedMessage(msg);
     if (!quoted) {
         return await sock.sendMessage(jid, { text: error("Réponds à un message Vue Unique.") }, { quoted: msg });
     }
 
-    const viewOnce = quoted?.viewOnceMessageV2 || quoted?.viewOnceMessageV2Extension || quoted?.viewOnceMessage;
+    const viewOnce = quoted?.viewOnceMessageV2 || quoted?.viewOnceMessageV2Extension || quoted?.viewOnceMessage || quoted?.ephemeralMessage;
     if (!viewOnce || !viewOnce.message) {
         return await sock.sendMessage(jid, { text: error("Réponds à une photo, vidéo ou audio en Vue Unique.") }, { quoted: msg });
     }
