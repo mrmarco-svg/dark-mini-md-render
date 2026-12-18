@@ -8,6 +8,8 @@ const path = require("path");
 const { extractText, readConfig, ROOT, isSessionOwner, loadSessionSettings, authorizeCommand } = require("./utils/helpers");
 const { wrapSendWithFakeStatus } = require("./utils/fakeStatus");
 const { useSupabaseAuthState } = require("./utils/supabase-auth-state");
+const { isSupabaseConfigured } = require("./utils/supabase-storage");
+const { listSessions, upsertSession, getSessionSettings, upsertSessionSettings, listPanelUsers, upsertPanelUser, flushStorageWrites } = require("./utils/supabase-persistence");
 const { startAdminServer } = require("./web/admin");
 
 const DATA_DIR = process.env.DATA_DIR || ROOT;
@@ -34,9 +36,9 @@ function loadPlugins() {
     }
 }
 
-function getSessionDefinitions(config) {
+function getLocalSessionDefinitions(config, includeRegistry = true) {
     try {
-        if (fs.existsSync(SESSION_REGISTRY)) {
+        if (includeRegistry && fs.existsSync(SESSION_REGISTRY)) {
             const saved = JSON.parse(fs.readFileSync(SESSION_REGISTRY, "utf8"));
             if (Array.isArray(saved) && saved.length) {
                 return saved.filter((item) =>
@@ -60,6 +62,34 @@ function getSessionDefinitions(config) {
         mode: String(process.env.CONNECTION_MODE || config.connectionMode || "qr").toLowerCase(),
         phoneNumber: process.env.PAIRING_NUMBER || config.pairingNumber || ""
     }];
+}
+
+async function getSessionDefinitions(config) {
+    if (isSupabaseConfigured()) {
+        let definitions = await listSessions();
+        if (!definitions.length) {
+            // Explicit one-time import only. Otherwise use configured seeds, never stale local records.
+            const seeds = process.env.DARKMINI_IMPORT_LOCAL_DATA === "true"
+                ? getLocalSessionDefinitions(config, true)
+                : getLocalSessionDefinitions(config, false);
+            for (const definition of seeds) {
+                await upsertSession({
+                    id: safeSessionId(definition.id),
+                    mode: String(definition.mode || "qr").toLowerCase(),
+                    phoneNumber: definition.phoneNumber || "",
+                    owner: String(definition.owner || process.env.PANEL_USER || "owner").toLowerCase()
+                });
+            }
+            definitions = await listSessions();
+        }
+        return definitions.filter((item) =>
+            !(process.env.ONLY_USER_SESSIONS === "true" && safeSessionId(item.id) === "main")
+        );
+    }
+    if (process.env.NODE_ENV === "production") {
+        throw new Error("Supabase est obligatoire en production; configurez DARKMINI_STORAGE_SECRET et DARKMINI_STORAGE_URL.");
+    }
+    return getLocalSessionDefinitions(config);
 }
 
 function normalizePhone(phone) {
@@ -86,11 +116,28 @@ async function createSession(definition) {
     const sessionDir = path.join(SESSIONS_ROOT, sessionId);
     const legacyConfig = readConfig();
     const settingsPath = path.join(sessionDir, "settings.json");
-    const settings = loadSessionSettings(settingsPath, {
+    const defaults = {
         publicmode: legacyConfig.publicmode === true,
         welcome: legacyConfig.welcome !== false,
         reactstatus: legacyConfig.reactstatus !== false
-    });
+    };
+    if (process.env.NODE_ENV === "production" && !isSupabaseConfigured()) {
+        throw new Error("Supabase est obligatoire en production; session non démarrée.");
+    }
+    let settings;
+    if (isSupabaseConfigured()) {
+        const remoteSettings = await getSessionSettings(sessionId);
+        settings = { ...defaults, ...remoteSettings };
+        if (process.env.DARKMINI_IMPORT_LOCAL_DATA === "true" && Object.keys(remoteSettings).length === 0) {
+            const localSettings = loadSessionSettings(settingsPath, {});
+            if (Object.keys(localSettings).length) {
+                await upsertSessionSettings(sessionId, localSettings);
+                settings = { ...defaults, ...localSettings };
+            }
+        }
+    } else {
+        settings = loadSessionSettings(settingsPath, defaults);
+    }
 
     const stateInfo = {
         id: sessionId,
@@ -104,6 +151,9 @@ async function createSession(definition) {
         authState: null,
         whatsappJids: [],
         settingsPath,
+        persistSettings: isSupabaseConfigured()
+            ? (next) => upsertSessionSettings(sessionId, next)
+            : null,
         settings,
         publicmode: settings.publicmode,
         welcome: settings.welcome,
@@ -112,17 +162,14 @@ async function createSession(definition) {
     sessionStates.set(sessionId, stateInfo);
 
     try {
-        // 🗄️ Auth state : Supabase si configuré, sinon fallback local
+        // Supabase est l’autorité en production; le fichier Baileys n’est réservé qu’au développement.
         let authResult;
-        const _storageSecret = process.env.DARKMINI_STORAGE_SECRET || "";
-        if (_storageSecret.length >= 40) {
-            try {
-                authResult = await useSupabaseAuthState(sessionId);
-                console.log(`[${sessionId}] 🗄️ Session stockée dans Supabase`);
-            } catch (err) {
-                console.error(`[${sessionId}] ⚠️ Supabase indisponible, fallback local :`, err.message);
-                authResult = await baileys.useMultiFileAuthState(sessionDir);
-            }
+        if (isSupabaseConfigured()) {
+            authResult = await useSupabaseAuthState(sessionId, {
+                baileys,
+                legacyAuthDir: process.env.DARKMINI_IMPORT_LOCAL_DATA === "true" ? sessionDir : null
+            });
+            console.log(`[${sessionId}] 🗄️ Session stockée dans Supabase`);
         } else {
             authResult = await baileys.useMultiFileAuthState(sessionDir);
             console.log(`[${sessionId}] 📁 Session stockée localement`);
@@ -170,7 +217,9 @@ async function createSession(definition) {
             force: true
         });
 
-        sock.ev.on("creds.update", saveCreds);
+        sock.ev.on("creds.update", () => {
+            saveCreds().catch((error) => console.error(`[${sessionId}] Échec sauvegarde credentials :`, error.message));
+        });
 
         const reactStatus = require("./event/reactstatus");
         require("./event/welcome")(sock, stateInfo);
@@ -340,7 +389,7 @@ async function createSession(definition) {
                 stateInfo.connectionMessageSent = false;
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
                 if (statusCode === baileys.DisconnectReason.loggedOut || statusCode === 401) {
-                    console.error(`❌ [${sessionId}] Session déconnectée. Supprimez sessions/${sessionId}/ pour refaire un appairage.`);
+                    console.error(`❌ [${sessionId}] Session WhatsApp déconnectée; les credentials Supabase sont conservés.`);
                     return;
                 }
                 if (!shuttingDown && !stateInfo.reconnectTimer) {
@@ -357,6 +406,7 @@ async function createSession(definition) {
         stateInfo.starting = false;
         stateInfo.socket = null;
         console.error(`Erreur démarrage session ${sessionId} :`, error.message);
+        if (process.env.NODE_ENV === "production") throw error;
         if (!shuttingDown && !stateInfo.reconnectTimer) {
             stateInfo.reconnectTimer = setTimeout(() => {
                 stateInfo.reconnectTimer = null;
@@ -374,10 +424,19 @@ async function addSession(definition, config) {
         phoneNumber: definition.phoneNumber || "",
         owner: definition.owner || process.env.PANEL_USER || "owner"
     };
-    const current = getSessionDefinitions(config);
-    if (!current.some((item) => safeSessionId(item.id) === normalized.id)) {
-        current.push(normalized);
-        writeJsonAtomic(SESSION_REGISTRY, current);
+    if (isSupabaseConfigured()) {
+        const current = await listSessions();
+        if (current.some((item) => safeSessionId(item.id) === normalized.id)) {
+            throw new Error("session_exists");
+        }
+        await upsertSession(normalized);
+    } else {
+        if (process.env.NODE_ENV === "production") throw new Error("Supabase indisponible; session non créée.");
+        const current = getLocalSessionDefinitions(config);
+        if (!current.some((item) => safeSessionId(item.id) === normalized.id)) {
+            current.push(normalized);
+            writeJsonAtomic(SESSION_REGISTRY, current);
+        }
     }
     return createSession(normalized);
 }
@@ -386,14 +445,18 @@ async function startBot() {
     baileys = await import("@whiskeysockets/baileys");
     loadPlugins();
     const config = readConfig();
-    fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
-    const definitions = getSessionDefinitions(config);
-    writeJsonAtomic(SESSION_REGISTRY, definitions);
+    if (process.env.NODE_ENV === "production" && !isSupabaseConfigured()) {
+        throw new Error("Supabase est obligatoire en production; vérifiez DARKMINI_STORAGE_SECRET et DARKMINI_STORAGE_URL.");
+    }
+    if (!isSupabaseConfigured()) fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
+    const definitions = await getSessionDefinitions(config);
+    if (!isSupabaseConfigured()) writeJsonAtomic(SESSION_REGISTRY, definitions);
     console.log(`🚀 DARK-MINI-MD : ${definitions.length} session(s) configurée(s).`);
     await Promise.all(definitions.map(createSession));
-    adminServer = startAdminServer(sessionStates, {
+    adminServer = await startAdminServer(sessionStates, {
         port: Number(process.env.PORT || config.adminPort || 3000),
         usersPath: path.join(DATA_DIR, "users.json"),
+        userStore: isSupabaseConfigured() ? { list: listPanelUsers, upsert: upsertPanelUser } : null,
         createSession: (definition) => addSession(definition, config)
     });
 }
@@ -414,6 +477,7 @@ async function shutdown(signal) {
         }
     }
     if (adminServer) await new Promise((resolve) => adminServer.close(() => resolve()));
+    await flushStorageWrites();
     process.exit(0);
 }
 

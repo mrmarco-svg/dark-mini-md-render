@@ -15,6 +15,7 @@ Pour lancer les vérifications :
 npm run test:auth
 npm test
 npm run test:admin
+npm run test:storage
 ```
 
 `npm run test:auth` vérifie les règles d'identité et d'isolation des sessions sans démarrer WhatsApp. Les tests `npm test` et `npm run test:admin` nécessitent les dépendances installées.
@@ -36,10 +37,10 @@ npm run test:admin
 Les commandes `.public`, `.private`, `.welcome` et `.reactstatus` modifient les réglages de la session courante. Ils sont enregistrés dans :
 
 ```text
-sessions/<session-id>/settings.json
+Supabase / darkmini_session_settings
 ```
 
-Ils ne modifient pas les réglages d'une autre session. Les valeurs historiques de `config.json` servent uniquement de valeurs initiales lorsqu'une session n'a pas encore de fichier `settings.json`.
+Ils ne modifient pas les réglages d'une autre session. Les valeurs historiques de `config.json` servent uniquement de valeurs initiales lorsqu'une session n'a pas encore de réglages dans Supabase.
 
 Exemples :
 
@@ -61,6 +62,12 @@ Le compte du panneau web et l'identité WhatsApp sont deux systèmes distincts :
 - le numéro WhatsApp connecté contrôle les commandes de sa propre session.
 
 Les variables du panneau et les instructions de déploiement restent documentées dans `.env.example`, `TERMUX_SETUP.md` et `RENDER_DEPLOY.md`.
+
+### Persistance Supabase
+
+En production, Supabase est obligatoire pour les credentials Baileys, le registre des sessions, leurs réglages et les comptes du panneau. Configurer `DARKMINI_STORAGE_URL` avec l’URL `darkmini-storage` et `DARKMINI_STORAGE_SECRET` dans les variables privées de Render. Le secret RPC ne doit jamais être ajouté au dépôt, aux journaux ou à une variable publique; aucune clé `service_role` n’est utilisée par le bot.
+
+Pour une migration unique d’un ancien disque Render, vérifier d’abord que les données Supabase concernées sont vides, puis activer temporairement `DARKMINI_IMPORT_LOCAL_DATA=true` dans Render. Le démarrage importe les anciens registres/réglages/comptes uniquement si la collection correspondante est vide, et l’adaptateur Baileys importe credentials/clés uniquement si cet ID de session ne possède encore aucun état cloud. Les données cloud existantes ne sont pas remplacées; un état cloud incomplet (clés sans credentials) bloque le démarrage plutôt que de créer une session vide. Après vérification, remettre la variable à `false`. Sans cette option, les fichiers locaux ne servent pas de fallback en production. En développement, le stockage local reste disponible si les variables Supabase ne sont pas configurées.
 
 ## Données sensibles
 

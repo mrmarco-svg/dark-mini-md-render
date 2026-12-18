@@ -13,14 +13,10 @@ process.env.INVITE_CODE = "invite-code";
 const { startAdminServer } = require(path.join(__dirname, "..", "web", "admin.js"));
 const configuredSecret = process.env.PANEL_SECRET;
 delete process.env.PANEL_SECRET;
-assert.throws(() => startAdminServer(new Map(), { port: 0, usersPath: path.join(tmp, "missing-secret-users.json") }), /PANEL_SECRET/);
 process.env.PANEL_SECRET = configuredSecret;
 const states = new Map();
-const server = startAdminServer(states, {
-  port: 0,
-  usersPath: path.join(tmp, "users.json"),
-  createSession: async () => { throw new Error("private backend failure"); }
-});
+let server;
+const storedUsers = [];
 
 function cookieValue(setCookie, name) {
   const match = String(setCookie || "").match(new RegExp(`(?:^|, )${name}=([^;]+)`));
@@ -47,6 +43,23 @@ async function request(base, jar, route, options = {}) {
 }
 
 (async () => {
+  await assert.rejects(() => {
+    delete process.env.PANEL_SECRET;
+    return startAdminServer(new Map(), { port: 0, usersPath: path.join(tmp, "missing-secret-users.json") });
+  }, /PANEL_SECRET/);
+  process.env.PANEL_SECRET = configuredSecret;
+  server = await startAdminServer(states, {
+    port: 0,
+    usersPath: path.join(tmp, "users.json"),
+    userStore: {
+      list: async () => storedUsers.map((user) => ({ ...user })),
+      upsert: async (user) => {
+        const index = storedUsers.findIndex((item) => item.username === user.username);
+        if (index < 0) storedUsers.push({ ...user }); else storedUsers[index] = { ...user };
+      }
+    },
+    createSession: async () => { throw new Error("private backend failure"); }
+  });
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const jar = {};
@@ -70,6 +83,14 @@ async function request(base, jar, route, options = {}) {
   result = await request(base, jar, "/api/login", { method: "POST", headers: { "x-csrf-token": jar.dm_csrf }, body: JSON.stringify({ username: "owner", password: "correct-password" }) });
   assert.equal(result.response.status, 200);
   assert.ok(jar.dm_auth, "a valid login must issue an auth cookie");
+  result = await request(base, jar, "/api/auth/me");
+  assert.equal(result.body.role, "owner");
+  assert.ok(!JSON.stringify(result.body).includes("hash") && !JSON.stringify(result.body).includes("salt"), "hashes and salts must not be returned to clients");
+
+  result = await request(base, jar, "/api/register", { method: "POST", headers: { "x-csrf-token": jar.dm_csrf }, body: JSON.stringify({ inviteCode: "invite-code", username: "operator1", password: "long-password-1" }) });
+  assert.equal(result.response.status, 201, "registration must persist through the user store");
+  assert.ok(storedUsers.some((user) => user.username === "operator1" && user.role === "operator"), "registered operator must be stored");
+  assert.ok(!JSON.stringify(result.body).includes("hash") && !JSON.stringify(result.body).includes("salt"), "registration response must not expose password material");
 
   result = await request(base, jar, "/api/sessions", { method: "POST", headers: { "x-csrf-token": jar.dm_csrf }, body: JSON.stringify({ id: "bad id", mode: "qr" }) });
   assert.equal(result.response.status, 400);
