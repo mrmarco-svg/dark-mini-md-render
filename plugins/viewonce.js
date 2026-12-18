@@ -1,59 +1,156 @@
-let downloadContentFromMessage;
-const baileysReady = import("@whiskeysockets/baileys").then((mod) => { downloadContentFromMessage = mod.downloadContentFromMessage; });
-const { panel, error, progress } = require("../utils/ui");
-const { getQuotedMessage } = require("../utils/helpers");
+let baileys;
+const baileysReady = import("@whiskeysockets/baileys").then((mod) => {
+    baileys = mod;
+});
 
-async function execute(sock, msg, args) {
-    await baileysReady;
-    const jid = msg.key.remoteJid;
-    const privateMode = String(msg.command || "").toLowerCase() === "vvp";
-    const destination = privateMode ? (msg.key.participant || msg.key.remoteJid) : jid;
-    const destinationOptions = destination === jid ? { quoted: msg } : {};
+const { error } = require("../utils/ui");
+const { getQuotedContext, extractText } = require("../utils/helpers");
+const { getCachedViewOnce } = require("../utils/viewonceCache");
 
-    const quoted = getQuotedMessage(msg);
-    if (!quoted) {
-        return await sock.sendMessage(jid, { text: error("Réponds à un message Vue Unique.") }, { quoted: msg });
-    }
+const CAPTION = "> Dark-Mini-MD\n> ©Mr Marco";
 
-    const viewOnce = quoted?.viewOnceMessageV2 || quoted?.viewOnceMessageV2Extension || quoted?.viewOnceMessage || quoted?.ephemeralMessage;
-    if (!viewOnce || !viewOnce.message) {
-        return await sock.sendMessage(jid, { text: error("Réponds à une photo, vidéo ou audio en Vue Unique.") }, { quoted: msg });
-    }
-
-    try {
-        const type = Object.keys(viewOnce.message)[0];
-        const media = viewOnce.message[type];
-        if (!["imageMessage", "videoMessage", "audioMessage"].includes(type) || !media) {
-            return await sock.sendMessage(jid, { text: error("Ce type de message Vue Unique n’est pas pris en charge.") }, { quoted: msg });
+function clearViewOnce(obj) {
+    if (typeof obj !== "object" || obj === null) return;
+    for (const key in obj) {
+        if (key === "viewOnce" && typeof obj[key] === "boolean") {
+            obj[key] = false;
+        } else if (typeof obj[key] === "object") {
+            clearViewOnce(obj[key]);
         }
-
-        await sock.sendMessage(jid, {
-            text: progress(privateMode ? "Récupération du média Vue Unique vers ta conversation privée…" : "Récupération du média Vue Unique…")
-        }, { quoted: msg });
-
-        const stream = await downloadContentFromMessage(media, type.replace("Message", ""));
-        let buffer = Buffer.from([]);
-        for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-
-        const originalCaption = media.caption || "";
-        const privateNotice = privateMode ? "Destination : conversation privée" : "Destination : conversation actuelle";
-        const finalCaption = panel("VUE UNIQUE", [originalCaption || "Média récupéré", privateNotice].filter(Boolean));
-
-        if (type === "imageMessage") {
-            await sock.sendMessage(destination, { image: buffer, caption: finalCaption }, destinationOptions);
-        } else if (type === "videoMessage") {
-            await sock.sendMessage(destination, { video: buffer, caption: finalCaption }, destinationOptions);
-        } else {
-            await sock.sendMessage(destination, { audio: buffer, mimetype: "audio/mp4", ptt: true }, destinationOptions);
-        }
-    } catch (e) {
-        console.error("Erreur ViewOnce :", e);
-        await sock.sendMessage(jid, { text: error("Erreur lors de la récupération du média Vue Unique.") }, { quoted: msg });
     }
+}
+
+function isPrivateMode(msg) {
+    const text = (extractText(msg) || "").trim().toLowerCase();
+    return /\bvvp\b/.test(text);
 }
 
 module.exports = {
     name: "viewonce",
     alias: ["vv", "v", "vvp"],
-    execute
+    permission: "public",
+    category: "tools",
+    desc: "Récupère un média en vue unique",
+
+    async execute(sock, msg) {
+        await baileysReady;
+
+        const jid = msg.key.remoteJid;
+        const privateMode = isPrivateMode(msg);
+        const destination = privateMode
+            ? (msg.key.participant || msg.key.remoteJid)
+            : jid;
+        const destinationOptions = destination === jid ? { quoted: msg } : {};
+
+        const quotedCtx = getQuotedContext(msg);
+        const stanzaId = quotedCtx.stanzaId;
+
+        if (!stanzaId) {
+            if (!privateMode) {
+                await sock.sendMessage(
+                    jid,
+                    { text: error("Réponds à un message Vue Unique.") },
+                    { quoted: msg }
+                );
+            }
+            return;
+        }
+
+        // 📦 Récupère depuis le cache 48h
+        const cached = getCachedViewOnce(stanzaId);
+
+        if (!cached) {
+            if (!privateMode) {
+                await sock.sendMessage(
+                    jid,
+                    {
+                        text: error(
+                            "Média Vue Unique introuvable.\n\n" +
+                            "Causes possibles :\n" +
+                            "• Message reçu il y a plus de 48h\n" +
+                            "• Bot redémarré depuis l’envoi du message\n" +
+                            "• Message envoyé avant le démarrage du bot"
+                        )
+                    },
+                    { quoted: msg }
+                );
+            }
+            return;
+        }
+
+        const content = { ...cached.message };
+        clearViewOnce(content);
+
+        const wamessage = {
+            key: cached.key,
+            message: content
+        };
+
+        let buffer;
+        try {
+            buffer = await baileys.downloadMediaMessage(
+                wamessage,
+                "buffer",
+                {},
+                { reuploadRequest: sock.updateMediaMessage }
+            );
+        } catch (err) {
+            console.error("Erreur téléchargement ViewOnce :", err);
+            if (!privateMode) {
+                await sock.sendMessage(
+                    jid,
+                    { text: error("Impossible de récupérer ce média Vue Unique.") },
+                    { quoted: msg }
+                );
+            }
+            return;
+        }
+
+        if (!buffer) {
+            if (!privateMode) {
+                await sock.sendMessage(
+                    jid,
+                    { text: error("Média Vue Unique vide.") },
+                    { quoted: msg }
+                );
+            }
+            return;
+        }
+
+        try {
+            if (cached.type === "imageMessage") {
+                await sock.sendMessage(
+                    destination,
+                    { image: buffer, caption: CAPTION },
+                    destinationOptions
+                );
+            } else if (cached.type === "videoMessage") {
+                await sock.sendMessage(
+                    destination,
+                    { video: buffer, caption: CAPTION },
+                    destinationOptions
+                );
+            } else {
+                const media = cached.message[`${cached.type}`];
+                await sock.sendMessage(
+                    destination,
+                    {
+                        audio: buffer,
+                        mimetype: media?.mimetype || "audio/mp4",
+                        ptt: media?.ptt === true
+                    },
+                    destinationOptions
+                );
+            }
+        } catch (sendErr) {
+            console.error("Erreur envoi ViewOnce :", sendErr);
+            if (!privateMode) {
+                await sock.sendMessage(
+                    jid,
+                    { text: error("Erreur lors de l’envoi du média Vue Unique.") },
+                    { quoted: msg }
+                );
+            }
+        }
+    }
 };

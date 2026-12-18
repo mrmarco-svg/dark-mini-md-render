@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
-const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwner, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
+const { readConfig, extractText, getQuotedMessage, getGroupContext, isSessionOwner, canUseSession, getCommandPermission } = require("../utils/helpers");
 
 (async () => {
   const config = readConfig();
@@ -11,13 +11,13 @@ const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwne
   const wrappedReply = { message: { ephemeralMessage: { message: { extendedTextMessage: { text: ".vv", contextInfo: { quotedMessage: quotedFixture, stanzaId: "quoted-1" } } } } } };
   assert(extractText(wrappedReply) === ".vv", "extractText ne déballe pas les messages encapsulés");
   assert(getQuotedMessage(wrappedReply) === quotedFixture, "message cité non détecté dans une réponse");
-  const globalOwner = { key: { remoteJid: `${config.owner[0]}@s.whatsapp.net`, fromMe: false }, message: { conversation: "!sessions" } };
+  const formerGlobalOwner = { key: { remoteJid: "50958243482@s.whatsapp.net", fromMe: false }, message: { conversation: "!sessions" } };
   const session = { whatsappJids: ["1234567890@s.whatsapp.net", "555555555555@lid"] };
-  assert(isGlobalOwner(globalOwner, config), "owner global non reconnu");
+  assert(!canUseSession(formerGlobalOwner, session), "un numéro externe ne doit pas obtenir les droits d'une session");
   assert(isSessionOwner({ key: { remoteJid: "1234567890@s.whatsapp.net", fromMe: false } }, session), "owner de session non reconnu");
   assert(isSessionOwner({ key: { remoteJid: "555555555555@lid", fromMe: false } }, session), "owner LID non reconnu");
   assert(!canUseSession({ key: { remoteJid: "9999999999@s.whatsapp.net", fromMe: false } }, session, config), "usurpation de session acceptée");
-  assert(!isSessionOwner({ key: { remoteJid: "someone@s.whatsapp.net", fromMe: true } }, session), "fromMe ne doit pas accorder un owner implicite");
+  assert(isSessionOwner({ key: { remoteJid: "123@g.us", fromMe: true } }, session), "fromMe doit identifier le compte connecté sur son propre socket");
   assert(isSessionOwner({ key: { remoteJid: "1234567890@s.whatsapp.net", fromMe: true } }, session), "identité de session reconnue");
   const groupSock = {
     user: { id: "999999@lid", lid: "999999@lid", phoneNumber: "50999999999" },
@@ -50,13 +50,13 @@ const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwne
       aliasOwners.set(alias, file);
     }
   }
-  assert(getCommandPermission(require(path.join(pluginsDir, "control.js"))) === "global-owner", "permission control invalide");
+  assert(getCommandPermission(require(path.join(pluginsDir, "control.js"))) === "session-owner", "permission control invalide");
   const control = require(path.join(pluginsDir, "control.js"));
   for (const alias of ["public", "private", "reactstatus"]) {
     assert(control.alias.includes(alias), `alias de contrôle manquant: ${alias}`);
   }
   const controlSource = fs.readFileSync(path.join(pluginsDir, "control.js"), "utf8");
-  assert(controlSource.includes("on|off") && controlSource.includes("persistConfig"), "contrôles on/off non persistants");
+  assert(controlSource.includes("on|off") && controlSource.includes("persistSessionSettings"), "contrôles on/off non persistants par session");
   const menuSource = fs.readFileSync(path.join(pluginsDir, "menu.js"), "utf8");
   for (const command of ["public on", "public off", "private on", "private off", "reactstatus on", "reactstatus off"]) {
     assert(menuSource.includes(command), `commande absente du menu: ${command}`);
@@ -84,7 +84,7 @@ const { readConfig, extractText, getQuotedMessage, getGroupContext, isGlobalOwne
   assert(indexSource.includes('process.once("SIGTERM"'), "arrêt SIGTERM absent");
   assert(indexSource.includes('process.once("SIGINT"'), "arrêt SIGINT absent");
   const reactStatusSource = fs.readFileSync(path.join(__dirname, "..", "event", "reactstatus.js"), "utf8");
-  assert(reactStatusSource.includes("config.reactstatus") && reactStatusSource.includes("status@broadcast"), "reactstatus non protégé ou non ciblé");
+  assert(reactStatusSource.includes("state?.reactstatus") && reactStatusSource.includes("status@broadcast"), "reactstatus non protégé ou non ciblé par session");
   assert(reactStatusSource.includes("for (const msg of update.messages)"), "reactstatus ne traite pas plusieurs statuts");
   const reactMessageSource = fs.readFileSync(path.join(__dirname, "..", "event", "reactMessage.js"), "utf8");
   assert(!reactMessageSource.includes('text: ""'), "réaction vide encore présente");

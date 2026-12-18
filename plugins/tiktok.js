@@ -1,18 +1,13 @@
 const socialdownload = require("./socialdownload");
 
-async function execute(sock, msg, args) {
-    const previous = msg.command;
-    msg.command = "tiktok";
-    try {
-        return await socialdownload.execute(sock, msg, args);
-    } finally {
-        msg.command = previous;
-    }
-}
-
 module.exports = {
     name: "tiktok",
     alias: ["tt"],
     category: "downloader",
-    execute
+    permission: "public",
+
+    async execute(sock, msg, args) {
+        // socialdownload détecte "tiktok" via le texte ".tt ..." ou ".tiktok ..."
+        return await socialdownload.execute(sock, msg, args);
+    }
 };

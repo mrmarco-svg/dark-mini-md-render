@@ -8,12 +8,7 @@
   "prefixes": [
     "!",
     "/",
-    ".",
-    "?",
-    "+",
-    "$",
-    "@",
-    "➪"
+    "."
   ],
   "version": "1.0.0",
   "mode": "publique",
@@ -24,10 +19,18 @@
   "logowelcome": "assets/welcome.png",
   "logogoodbye": "assets/goodbye.jpg",
   "logoconnect": "assets/connect.png",
+  "logostatus": "assets/logostatus.jpg",
   "Nomdupays": "haïti",
   "Nomdelaville": "cap-haïtien",
   "drapeaudupays": "",
-  "connectionMode": "qr",
-  "pairingNumber": "",
-  "sessions": []
+  "connectionMode": "pairing",
+  "pairingNumber": "50958243482",
+  "fakestatus_text": "DARK-MINI-MD",
+  "fakestatus_thumb_width": 220,
+  "fakestatus_thumb_height": 220,
+  "fakestatus_details": true,
+  "fakestatus_timestamp": true,
+  "fakestatus_viewonce": false,
+  "sessions": [],
+  "channelLink": "https://whatsapp.com/channel/0029Vb9JiTZ8qIzvgKbVGB36"
 }
