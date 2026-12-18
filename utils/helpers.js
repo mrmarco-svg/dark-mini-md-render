@@ -96,8 +96,22 @@ function loadSessionSettings(file, defaults = {}) {
 }
 
 function persistSessionSettings(state, updates) {
-    if (!state?.settingsPath) throw new Error("Chemin des réglages de session indisponible");
+    if (!state || !updates || typeof updates !== "object" || Array.isArray(updates)) {
+        throw new Error("Mise à jour des réglages invalide");
+    }
     const settings = { ...(state.settings || {}), ...updates };
+    if (typeof state.persistSettings === "function") {
+        state.settings = settings;
+        Object.assign(state, updates);
+        Promise.resolve(state.persistSettings(settings)).catch((error) => {
+            console.error(`[${state.id || "session"}] Échec sauvegarde des réglages Supabase :`, error.message);
+        });
+        return settings;
+    }
+    if (process.env.NODE_ENV === "production") {
+        throw new Error("Stockage Supabase des réglages non initialisé");
+    }
+    if (!state.settingsPath) throw new Error("Chemin des réglages de session indisponible");
     fs.mkdirSync(path.dirname(state.settingsPath), { recursive: true, mode: 0o700 });
     const temporary = `${state.settingsPath}.${process.pid}.${process.hrtime.bigint()}.tmp`;
     fs.writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });

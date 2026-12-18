@@ -19,6 +19,12 @@ services:
         generateValue: true
       - key: INVITE_CODE
         sync: false
+      - key: DARKMINI_STORAGE_URL
+        value: https://vxylyraodliughucezqx.supabase.co/functions/v1/darkmini-storage
+      - key: DARKMINI_STORAGE_SECRET
+        sync: false
+      - key: DARKMINI_IMPORT_LOCAL_DATA
+        value: "false"
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL

@@ -36,6 +36,15 @@ function writeUsers(file, users) {
   fs.renameSync(temporary, file);
 }
 
+function validStoredUser(user) {
+  const username = String(user?.username || "").trim().toLowerCase();
+  const role = String(user?.role || "");
+  const salt = String(user?.salt || "");
+  const hash = String(user?.hash || user?.password_hash || "");
+  if (!/^[a-z0-9][a-z0-9._-]{0,31}$/.test(username) || !["owner", "operator"].includes(role) || salt.length < 16 || salt.length > 128 || hash.length < 64 || hash.length > 256) return null;
+  return { username, role, salt, hash, createdAt: user.createdAt || user.created_at || new Date().toISOString() };
+}
+
 function cookieFor(username, secret) {
   const payload = Buffer.from(JSON.stringify({ username, exp: Date.now() + 86400000 })).toString("base64url");
   const signature = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
@@ -76,7 +85,7 @@ function createRateLimiter({ name, limit, windowMs, key }) {
   };
 }
 
-function startAdminServer(sessionStates, options = {}) {
+async function startAdminServer(sessionStates, options = {}) {
   const app = express();
   const port = Number(options.port ?? process.env.PORT ?? 3000);
   const host = process.env.HOST || "0.0.0.0";
@@ -87,15 +96,35 @@ function startAdminServer(sessionStates, options = {}) {
   }
 
   const usersPath = options.usersPath || path.join(process.cwd(), "users.json");
+  const userStore = options.userStore || null;
+  if (production && !userStore) throw new Error("Stockage Supabase du panneau obligatoire en production");
   const cookieOptions = { httpOnly: true, sameSite: "strict", secure: production, maxAge: 86400000, path: "/" };
   const csrfCookieOptions = { httpOnly: false, sameSite: "strict", secure: production, maxAge: 86400000, path: "/" };
-  let users = readUsers(usersPath);
+  let localUsers = userStore ? null : readUsers(usersPath).map(validStoredUser).filter(Boolean);
+  const listUsers = async () => {
+    if (!userStore) return localUsers;
+    const rows = await userStore.list();
+    if (!Array.isArray(rows)) throw new Error("Réponse utilisateurs Supabase invalide");
+    return rows.map(validStoredUser).filter(Boolean);
+  };
+  const persistUser = async (user) => {
+    if (userStore) return userStore.upsert(user);
+    const index = localUsers.findIndex((item) => item.username === user.username);
+    if (index < 0) localUsers.push(user); else localUsers[index] = user;
+    writeUsers(usersPath, localUsers);
+  };
+  let users = await listUsers();
+  if (userStore && users.length === 0 && process.env.DARKMINI_IMPORT_LOCAL_DATA === "true") {
+    const imported = readUsers(usersPath).map(validStoredUser).filter(Boolean);
+    for (const user of imported) await persistUser(user);
+    users = await listUsers();
+  }
   const bootstrapUser = String(process.env.PANEL_USER || "").trim().toLowerCase();
   if (bootstrapUser && process.env.PANEL_PASSWORD && !users.some((user) => user.username === bootstrapUser)) {
     const hashed = passwordHash(process.env.PANEL_PASSWORD);
-    users.push({ username: bootstrapUser, role: "owner", ...hashed, createdAt: new Date().toISOString() });
-    writeUsers(usersPath, users);
+    await persistUser({ username: bootstrapUser, role: "owner", ...hashed, createdAt: new Date().toISOString() });
   }
+  if (!userStore && localUsers.length) writeUsers(usersPath, localUsers);
 
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "32kb" }));
@@ -110,16 +139,22 @@ function startAdminServer(sessionStates, options = {}) {
     next();
   });
 
-  function currentUser(req) {
+  async function currentUser(req) {
     const name = cookieUser(req.cookies.dm_auth, secret);
-    return users.find((user) => user.username === name) || null;
+    if (!name) return null;
+    return (await listUsers()).find((user) => user.username === name) || null;
   }
 
-  function requireAuth(req, res, next) {
-    const user = currentUser(req);
-    if (!user) return res.status(401).json({ error: "unauthorized" });
-    req.user = user;
-    next();
+  async function requireAuth(req, res, next) {
+    try {
+      const user = await currentUser(req);
+      if (!user) return res.status(401).json({ error: "unauthorized" });
+      req.user = user;
+      next();
+    } catch (error) {
+      console.error("Admin user lookup failed:", error.message);
+      res.status(503).json({ error: "user_store_unavailable" });
+    }
   }
 
   function requireCsrf(req, res, next) {
@@ -144,28 +179,50 @@ function startAdminServer(sessionStates, options = {}) {
   const sessionLimit = createRateLimiter({ name: "session", limit: 10, windowMs: 10 * 60 * 1000, key: (req) => `${clientIp(req)}:${req.user?.username || "anonymous"}` });
   const pairingLimit = createRateLimiter({ name: "pairing", limit: 5, windowMs: 10 * 60 * 1000, key: (req) => `${clientIp(req)}:${req.user?.username || "anonymous"}` });
 
-  app.get("/api/auth/me", (req, res) => {
-    const user = currentUser(req);
-    res.json({ authenticated: Boolean(user), configured: users.length > 0, username: user?.username || null, role: user?.role || null, registration: Boolean(process.env.INVITE_CODE) });
+  app.get("/api/auth/me", async (req, res) => {
+    try {
+      const users = await listUsers();
+      const user = await currentUser(req);
+      res.json({ authenticated: Boolean(user), configured: users.length > 0, username: user?.username || null, role: user?.role || null, registration: Boolean(process.env.INVITE_CODE) });
+    } catch (error) {
+      console.error("Admin user lookup failed:", error.message);
+      res.status(503).json({ error: "user_store_unavailable" });
+    }
   });
 
-  app.post("/api/login", requireCsrf, loginLimit, (req, res) => {
-    const username = String(req.body?.username || "").trim().toLowerCase();
-    const user = users.find((candidate) => candidate.username === username);
-    if (!user || !validPassword(req.body?.password, user)) return res.status(401).json({ error: "invalid_credentials" });
-    res.cookie("dm_auth", cookieFor(user.username, secret), cookieOptions).json({ ok: true, username: user.username });
+  app.post("/api/login", requireCsrf, loginLimit, async (req, res) => {
+    try {
+      const username = String(req.body?.username || "").trim().toLowerCase();
+      const user = (await listUsers()).find((candidate) => candidate.username === username);
+      if (!user || !validPassword(req.body?.password, user)) return res.status(401).json({ error: "invalid_credentials" });
+      res.cookie("dm_auth", cookieFor(user.username, secret), cookieOptions).json({ ok: true, username: user.username });
+    } catch (error) {
+      console.error("Admin login lookup failed:", error.message);
+      res.status(503).json({ error: "user_store_unavailable" });
+    }
   });
 
-  app.post("/api/register", requireCsrf, registerLimit, (req, res) => {
+  const registrationLocks = new Map();
+  app.post("/api/register", requireCsrf, registerLimit, async (req, res) => {
     if (!process.env.INVITE_CODE || !safeEqual(req.body?.inviteCode, process.env.INVITE_CODE)) return res.status(403).json({ error: "invalid_invite" });
     const name = String(req.body?.username || "").trim().toLowerCase();
     const pass = String(req.body?.password || "");
     if (!/^[a-z0-9](?:[a-z0-9._-]{1,30}[a-z0-9])?$/.test(name) || pass.length < 10) return res.status(400).json({ error: "invalid_account" });
-    if (users.some((user) => user.username === name)) return res.status(409).json({ error: "user_exists" });
-    const hashed = passwordHash(pass);
-    users.push({ username: name, role: "operator", ...hashed, createdAt: new Date().toISOString() });
-    writeUsers(usersPath, users);
-    res.status(201).json({ ok: true });
+    const previous = registrationLocks.get(name) || Promise.resolve();
+    const current = previous.catch(() => {}).then(async () => {
+      try {
+        if ((await listUsers()).some((user) => user.username === name)) return res.status(409).json({ error: "user_exists" });
+        const hashed = passwordHash(pass);
+        await persistUser({ username: name, role: "operator", ...hashed, createdAt: new Date().toISOString() });
+        return res.status(201).json({ ok: true });
+      } catch (error) {
+        console.error("Admin registration failed:", error.message);
+        return res.status(503).json({ error: "user_store_unavailable" });
+      }
+    });
+    registrationLocks.set(name, current);
+    current.finally(() => { if (registrationLocks.get(name) === current) registrationLocks.delete(name); }).catch(() => {});
+    await current;
   });
 
   app.post("/api/logout", requireCsrf, (_req, res) => res.clearCookie("dm_auth", { path: "/" }).json({ ok: true }));
