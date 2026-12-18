@@ -4,7 +4,7 @@ const baileysReady = import("@whiskeysockets/baileys").then((mod) => {
 });
 
 const { error } = require("../utils/ui");
-const { getQuotedContext, extractText } = require("../utils/helpers");
+const { getQuotedContext, getQuotedMessage, extractText } = require("../utils/helpers");
 const { getCachedViewOnce } = require("../utils/viewonceCache");
 
 const CAPTION = "> Dark-Mini-MD\n> ©Mr Marco";
@@ -21,6 +21,7 @@ function clearViewOnce(obj) {
 }
 
 function isPrivateMode(msg) {
+    if (String(msg.command || "").toLowerCase() === "vvp") return true;
     const text = (extractText(msg) || "").trim().toLowerCase();
     return /\bvvp\b/.test(text);
 }
@@ -42,10 +43,11 @@ module.exports = {
             : jid;
         const destinationOptions = destination === jid ? { quoted: msg } : {};
 
+        const quotedMessage = getQuotedMessage(msg);
         const quotedCtx = getQuotedContext(msg);
         const stanzaId = quotedCtx.stanzaId;
 
-        if (!stanzaId) {
+        if (!quotedMessage || !stanzaId) {
             if (!privateMode) {
                 await sock.sendMessage(
                     jid,
