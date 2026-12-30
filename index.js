@@ -9,7 +9,9 @@ const { extractText, readConfig, ROOT, isSessionOwner, loadSessionSettings, auth
 const { wrapSendWithFakeStatus } = require("./utils/fakeStatus");
 const { useSupabaseAuthState } = require("./utils/supabase-auth-state");
 const { isSupabaseConfigured } = require("./utils/supabase-storage");
-const { listSessions, upsertSession, getSessionSettings, upsertSessionSettings, listPanelUsers, upsertPanelUser, flushStorageWrites } = require("./utils/supabase-persistence");
+const supabaseStorageModule = require("./utils/supabase-storage");
+const storageRequest = typeof supabaseStorageModule.storageRequest === "function" ? supabaseStorageModule.storageRequest : null;
+const { listSessions, upsertSession, deleteSession: deleteSessionRemote, getSessionSettings, upsertSessionSettings, listPanelUsers, upsertPanelUser, flushStorageWrites } = require("./utils/supabase-persistence");
 const { startAdminServer } = require("./web/admin");
 
 const DATA_DIR = process.env.DATA_DIR || ROOT;
@@ -23,6 +25,22 @@ let shuttingDown = false;
 global.startTime = Date.now();
 global.plugins = plugins;
 global.tempPlay = global.tempPlay || Object.create(null);
+
+function toSeconds(v) {
+    if (v == null) return 0;
+    if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+    if (typeof v === "bigint") return Number(v);
+    if (typeof v === "string") return Number(v) || 0;
+    if (typeof v === "object") {
+        if (typeof v.toNumber === "function") return v.toNumber();
+        if (typeof v.toString === "function") {
+            const n = Number(v.toString());
+            if (Number.isFinite(n)) return n;
+        }
+        if (typeof v.low === "number") return v.low + (v.high || 0) * 4294967296;
+    }
+    return 0;
+}
 
 function safeSessionId(value) {
     const id = String(value || "main").trim().toLowerCase();
@@ -142,6 +160,7 @@ async function createSession(definition) {
     const stateInfo = {
         id: sessionId,
         owner: definition.owner || process.env.PANEL_USER || "owner",
+        label: settings._label || null,
         starting: true,
         socket: null,
         reconnectTimer: null,
@@ -160,6 +179,48 @@ async function createSession(definition) {
         reactstatus: settings.reactstatus
     };
     sessionStates.set(sessionId, stateInfo);
+
+    // 🆕 Registry partagé (survit aux reconnects) + TTL 30 min
+    if (!global.pairingSessions) global.pairingSessions = new Map();
+    const _pairEntry = global.pairingSessions.get(sessionId);
+    if (_pairEntry) {
+        stateInfo.pairingRequested = _pairEntry.pairingRequested || false;
+        stateInfo.pairingCode = _pairEntry.pairingCode || null;
+        stateInfo._pairingIssuedAt = _pairEntry.issuedAt || null;
+        stateInfo._firstAttemptAt = _pairEntry.firstAttemptAt || Date.now();
+    } else {
+        stateInfo._firstAttemptAt = Date.now();
+        global.pairingSessions.set(sessionId, {
+            pairingRequested: false,
+            pairingCode: null,
+            issuedAt: null,
+            firstAttemptAt: stateInfo._firstAttemptAt
+        });
+    }
+
+    // ⏱️ TTL 30 min pour sessions pair-* non connectées
+    if (sessionId.startsWith("pair-") && !stateInfo._ttlTimer) {
+        const TTL_MS = 30 * 60 * 1000;
+        const elapsed = Date.now() - stateInfo._firstAttemptAt;
+        const remaining = Math.max(1000, TTL_MS - elapsed);
+        stateInfo._ttlTimer = setTimeout(async () => {
+            if (stateInfo.connectedAt) return;
+            console.log(`⏱️ [${sessionId}] TTL 30 min expiré → suppression`);
+            try {
+                if (stateInfo.reconnectTimer) clearTimeout(stateInfo.reconnectTimer);
+                try { stateInfo.socket?.ws?.close(); } catch {}
+                sessionStates.delete(sessionId);
+                global.pairingSessions.delete(sessionId);
+                if (isSupabaseConfigured() && typeof deleteSessionRemote === "function") {
+                    await deleteSessionRemote(sessionId).catch(() => {});
+                }
+            } catch (err) {
+                console.warn(`[${sessionId}] TTL cleanup :`, err.message);
+            }
+        }, remaining);
+        if (stateInfo._ttlTimer.unref) stateInfo._ttlTimer.unref();
+        console.log(`⏱️ [${sessionId}] TTL pair : ${Math.round(remaining / 60000)} min`);
+    }
 
     try {
         // Supabase est l’autorité en production; le fichier Baileys n’est réservé qu’au développement.
@@ -194,7 +255,7 @@ async function createSession(definition) {
 
         const nativeSendMessage = sock.sendMessage.bind(sock);
         sock.sendMessage = async (jid, content, options = {}) => {
-            if (!content || content.react || content.delete || content.sticker) {
+            if (!content || content.react || content.delete || content.sticker || content.edit) {
                 return nativeSendMessage(jid, content, options);
             }
             const contextInfo = {
@@ -225,7 +286,9 @@ async function createSession(definition) {
         require("./event/welcome")(sock, stateInfo);
         require("./event/reactMessage")(sock);
 
-        sock.ev.on("messages.upsert", async ({ messages = [] }) => {
+        sock.ev.on("messages.upsert", async ({ messages = [], type }) => {
+            // ✅ Ignore history sync / messages rejoués après reconnexion
+            if (type && type !== "notify") return;
             const currentConfig = readConfig();
             const statusMessages = messages.filter(
                 (message) => message?.key?.remoteJid === "status@broadcast" && !message.key.fromMe
@@ -243,8 +306,12 @@ async function createSession(definition) {
                 const privateMode = stateInfo.publicmode !== true;
                 if (privateMode && !isOwner) continue;
 
-                const timestamp = Number(msg.messageTimestamp || 0) * 1000;
-                if (timestamp && timestamp < (stateInfo.connectedAt || Date.now())) continue;
+                // ✅ Ignore les messages envoyés AVANT la connexion actuelle
+                const _msgTs = toSeconds(msg.messageTimestamp) * 1000;
+                const _connTs = stateInfo.connectedAt || Date.now();
+                if (_msgTs && _msgTs < _connTs) {
+                    continue;
+                }
 
                 msg.sessionId = sessionId;
                 const text = extractText(msg).trim();
@@ -258,6 +325,24 @@ async function createSession(definition) {
                     console.log(`[${sessionId}] Plugin exécuté : numberplay`);
                     continue;
                 }
+
+                // ─── Hook pairage (réponse 1/2 au menu .pair) ──────
+                const pairKey = `${sessionId}:${msg.key.remoteJid}`;
+                if (/^[12]$/.test(text) && global.tempPair?.[pairKey] && plugins.pair?.handleChoice) {
+                    const pending = global.tempPair[pairKey];
+                    delete global.tempPair[pairKey];
+                    const isExpired = pending.createdAt && (Date.now() - pending.createdAt > 5 * 60 * 1000);
+                    if (!isExpired) {
+                        const mode = text === "1" ? "qr" : "pairing";
+                        msg.command = "pair";
+                        // Fire-and-forget : ne bloque pas le loop
+                        plugins.pair.handleChoice(sock, msg, pending, mode).catch((err) => {
+                            console.error(`[${sessionId}] Erreur pairing :`, err.message);
+                        });
+                        continue;
+                    }
+                }
+
 
                 // ─── Parsing de la commande ──────────────────────────
                 const usedPrefix = currentConfig.prefixes?.find((prefix) => text.startsWith(prefix));
@@ -325,6 +410,9 @@ async function createSession(definition) {
                         stateInfo.pairingError = "pairingNumber manquant";
                         console.error(`[${sessionId}] Pairing impossible : numéro international manquant.`);
                     } else {
+                        if (stateInfo.pairingError === "rate_limit") {
+                            // skip silencieux
+                        } else {
                         stateInfo.pairingRequested = true;
                         try {
                             const code = await sock.requestPairingCode(phone);
@@ -335,9 +423,25 @@ async function createSession(definition) {
                             }, 300000);
                             printPairingCode(sessionId, code);
                         } catch (error) {
-                            stateInfo.pairingRequested = false;
-                            stateInfo.pairingError = error.message;
-                            console.error(`[${sessionId}] Impossible de demander le code de pairing :`, error.stack || error.message);
+                            // ✅ Ne PAS reset sur rate-overlimit → sinon boucle infinie
+                            const _msg = error.message || "";
+                            const _isRateLimit = /rate-overlimit/i.test(_msg);
+
+                            if (_isRateLimit) {
+                                console.log(`⏸️ [${sessionId}] rate-overlimit → arrêt des tentatives pairing`);
+                                stateInfo.pairingRequested = true; // reste true → pas de retry
+                                stateInfo.pairingError = "rate_limit";
+                            } else {
+                                // Autres erreurs → on retente UNE fois puis on abandonne
+                                if (stateInfo.pairingRequested) {
+                                    stateInfo.pairingError = _msg;
+                                } else {
+                                    stateInfo.pairingError = _msg;
+                                    stateInfo.pairingRequested = false;
+                                }
+                            }
+                            console.error(`[${sessionId}] Pairing failed :`, error.message);
+                        }
                         }
                     }
                 }
@@ -441,6 +545,121 @@ async function addSession(definition, config) {
     return createSession(normalized);
 }
 
+async function renameSession(sessionId, label) {
+    const state = sessionStates.get(sessionId);
+    if (!state) throw new Error("session_not_found");
+
+    const cleanLabel = label ? String(label).trim().slice(0, 60) : null;
+
+    state.label = cleanLabel;
+    state.settings = { ...state.settings, _label: cleanLabel };
+
+    if (isSupabaseConfigured() && state.persistSettings) {
+        try {
+            await state.persistSettings({ ...state.settings, _label: cleanLabel });
+        } catch (err) {
+            console.error(`[${sessionId}] Renommage Supabase :`, err.message);
+            throw err;
+        }
+    }
+
+    console.log(`✏️ [${sessionId}] Renommée : ${cleanLabel || sessionId}`);
+}
+
+async function deleteSession(sessionId) {
+    const state = sessionStates.get(sessionId);
+    if (!state) throw new Error("session_not_found");
+
+    if (state.reconnectTimer) {
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = null;
+    }
+    try { state.socket?.ws?.close(); } catch {}
+    state.socket = null;
+    sessionStates.delete(sessionId);
+
+    if (isSupabaseConfigured()) {
+        try {
+            await deleteSessionRemote(sessionId);
+            console.log(`[${sessionId}] Session supprimée de Supabase`);
+        } catch (err) {
+            console.error(`[${sessionId}] Suppression Supabase :`, err.message);
+        }
+    } else {
+        try {
+            const current = getLocalSessionDefinitions(readConfig(), true);
+            const filtered = current.filter((item) => safeSessionId(item.id) !== sessionId);
+            if (filtered.length !== current.length) {
+                writeJsonAtomic(SESSION_REGISTRY, filtered);
+                console.log(`[${sessionId}] Session supprimée localement`);
+            }
+        } catch (err) {
+            console.error(`[${sessionId}] Suppression locale :`, err.message);
+        }
+    }
+
+    console.log(`🗑️ [${sessionId}] Session supprimée`);
+}
+
+async function renameSession(sessionId, label) {
+    const state = sessionStates.get(sessionId);
+    if (!state) throw new Error("session_not_found");
+
+    const cleanLabel = label ? String(label).trim().slice(0, 60) : null;
+    state.label = cleanLabel;
+    state.settings = { ...state.settings, _label: cleanLabel };
+
+    try {
+        if (state.persistSettings) {
+            await state.persistSettings(state.settings);
+        } else {
+            writeJsonAtomic(state.settingsPath, state.settings);
+        }
+    } catch (err) {
+        console.error(`[${sessionId}] Renommage :`, err.message);
+        throw err;
+    }
+
+    console.log(`✏️ [${sessionId}] Renommée : ${cleanLabel || sessionId}`);
+}
+
+// 🧹 Auto-cleanup : supprime les sessions "pair-*" orphelines (sans creds valides)
+async function cleanupOrphanPairSessions(definitions) {
+    if (!isSupabaseConfigured()) return definitions;
+    const cleaned = [];
+    for (const def of definitions) {
+        if (!def.id.startsWith("pair-")) {
+            cleaned.push(def);
+            continue;
+        }
+        // Vérifie si la session a des creds "creds" enregistrés
+        try {
+            const { storageRequest } = require("./utils/supabase-storage");
+            const rows = await storageRequest("auth_get", {
+                sessionId: def.id,
+                recordType: "creds",
+                recordIds: ["creds"]
+            });
+            const hasCreds = Array.isArray(rows) && rows.length > 0;
+            if (!hasCreds) {
+                console.log(`🧹 [${def.id}] Session pair orpheline (pas de creds) → suppression`);
+                try {
+                    if (typeof deleteSessionRemote === "function") {
+                        await deleteSessionRemote(def.id);
+                    }
+                } catch (err) {
+                    console.warn(`[${def.id}] Suppression Supabase :`, err.message);
+                }
+                continue;
+            }
+        } catch (err) {
+            console.warn(`[${def.id}] Vérif creds :`, err.message);
+        }
+        cleaned.push(def);
+    }
+    return cleaned;
+}
+
 async function startBot() {
     baileys = await import("@whiskeysockets/baileys");
     loadPlugins();
@@ -449,15 +668,25 @@ async function startBot() {
         throw new Error("Supabase est obligatoire en production; vérifiez DARKMINI_STORAGE_SECRET et DARKMINI_STORAGE_URL.");
     }
     if (!isSupabaseConfigured()) fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
-    const definitions = await getSessionDefinitions(config);
+    let definitions = await getSessionDefinitions(config);
+    definitions = await cleanupOrphanPairSessions(definitions);
     if (!isSupabaseConfigured()) writeJsonAtomic(SESSION_REGISTRY, definitions);
     console.log(`🚀 DARK-MINI-MD : ${definitions.length} session(s) configurée(s).`);
-    await Promise.all(definitions.map(createSession));
+    // Démarrage séquentiel : évite de saturer Supabase au démarrage
+    for (const definition of definitions) {
+        try {
+            await createSession(definition);
+        } catch (err) {
+            console.error(`Erreur démarrage session ${definition?.id} :`, err.message);
+        }
+        // Petit délai pour laisser Supabase respirer entre 2 sessions
+        await new Promise((r) => setTimeout(r, 800));
+    }
     adminServer = await startAdminServer(sessionStates, {
         port: Number(process.env.PORT || config.adminPort || 3000),
         usersPath: path.join(DATA_DIR, "users.json"),
         userStore: isSupabaseConfigured() ? { list: listPanelUsers, upsert: upsertPanelUser } : null,
-        createSession: (definition) => addSession(definition, config)
+        createSession: (definition) => addSession(definition, config),
     });
 }
 
@@ -480,6 +709,28 @@ async function shutdown(signal) {
     await flushStorageWrites();
     process.exit(0);
 }
+
+// 🆕 Fonctions de pairing exposées (pour .pair)
+global.createSessionFromPair = async function({ id, phoneNumber, mode }) {
+    const config = readConfig();
+    const normalized = {
+        id: safeSessionId(id),
+        mode: String(mode || "qr").toLowerCase(),
+        phoneNumber: phoneNumber,
+        owner: process.env.PANEL_USER || "owner"
+    };
+    return await addSession(normalized, config);
+};
+
+global.deleteSessionFromPair = async function(sessionId) {
+    try {
+        if (isSupabaseConfigured() && typeof deleteSessionRemote === "function") {
+            await deleteSessionRemote(sessionId).catch(() => {});
+        }
+    } catch (err) {
+        console.warn("[deleteSessionFromPair]", err.message);
+    }
+};
 
 process.on("unhandledRejection", (error) => console.error("Unhandled rejection :", error));
 process.on("uncaughtException", (error) => console.error("Uncaught exception :", error));

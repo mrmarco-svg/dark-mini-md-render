@@ -1,11 +1,35 @@
-# Intégration MARCO-XMD
+# MARCO-XMD Developer API
 
-Source configurée : `https://marco-xmd1.onrender.com`.
+Base URL : `https://marco-xmd1.onrender.com/api/v1`
 
-Endpoints utilisés par le bot :
+Auth : `Authorization: Bearer mrc-ly-...` (clé créée dans API Manager)
 
-- `GET /api/lyrics/search?q=<recherche>` : recherche musicale et paroles; renvoie `video.title`, `video.artist`, `video.url`, `video.thumbnail`, `video.duration` et `lyrics`.
-- `POST /api/video/download` avec `{ "url": "...", "format": "mp3|mp4" }` : crée une tâche et renvoie `jobId`.
-- `GET /api/video/status/<jobId>` : polling jusqu’à `status=done`, puis utilisation de `downloadUrl`.
+## Variables d'environnement
 
-Commandes reliées : `!play`, `!song`, `!musique`, `!yt`, `!lyrics`, `!lyric`, `!paroles`, `!tt`, `!tiktok`, `!fb`, `!facebook`, `!ig`, `!instagram`. Les trois familles sociales utilisent le téléchargement `format: "mp4"` et exigent une URL publique du réseau concerné. La variable `MARCO_XMD_URL` permet de remplacer le serveur sans modifier les plugins.
+| Variable | Description |
+|----------|-------------|
+| `MARCO_XMD_API_KEY` | Clé Bearer `mrc-ly-...` (obligatoire) |
+| `MARCO_XMD_ORIGIN`  | Origine sans `/api/v1` (défaut : `https://marco-xmd1.onrender.com`) |
+| `MARCO_XMD_API_URL` | URL complète `/api/v1` (optionnelle, sinon déduite) |
+
+## Endpoints utilisés par le bot
+
+| Fonction | Endpoint | Permission |
+|----------|----------|------------|
+| `searchLyrics(q)` | `GET /lyrics/search?q=...` | `lyrics:read` |
+| `downloadVideo(url, format)` | `POST /video/download` + `GET /video/status/:jobId` + `GET /video/save/:jobId` | `video:download`, `video:status` |
+| `voiceStatus()` | `GET /voice/status` | `voice:read` |
+| `generateVoice(...)` | `POST /voice/generate` | `voice:generate` |
+| `getServices()` | `GET /services` | (catalogue) |
+
+> ⚠️ Le bot télécharge le **Buffer** lui-même avec le Bearer, puis passe le Buffer à Baileys. Baileys ne sait pas envoyer de `Authorization` sur un `{ video: { url } }`.
+
+## Quotas
+
+- 100 requêtes/jour par clé (configurable dans API Manager)
+- 60 requêtes/minute par clé
+
+## Erreurs
+
+```json
+{"error":{"code":"insufficient_permissions","message":"La permission video:download est requise."}}

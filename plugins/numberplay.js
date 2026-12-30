@@ -1,5 +1,5 @@
 const { downloadVideo } = require("../utils/marco-xmd");
-const { panel, progress, error } = require("../utils/ui");
+const { panel, error } = require("../utils/ui");
 
 module.exports = {
     name: "numberplay",
@@ -35,7 +35,6 @@ module.exports = {
             });
 
             await sock.sendMessage(jid, {
-                text: progress(`Préparation ${format.toUpperCase()} : ${data.title}`)
             }, { quoted: msg });
 
             const result = await downloadVideo(data.url, format);

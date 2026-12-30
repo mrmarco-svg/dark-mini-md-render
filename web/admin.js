@@ -98,8 +98,8 @@ async function startAdminServer(sessionStates, options = {}) {
   const usersPath = options.usersPath || path.join(process.cwd(), "users.json");
   const userStore = options.userStore || null;
   if (production && !userStore) throw new Error("Stockage Supabase du panneau obligatoire en production");
-  const cookieOptions = { httpOnly: true, sameSite: "strict", secure: production, maxAge: 86400000, path: "/" };
-  const csrfCookieOptions = { httpOnly: false, sameSite: "strict", secure: production, maxAge: 86400000, path: "/" };
+  const cookieOptions = { httpOnly: true, sameSite: "strict", secure: production && process.env.RENDER === "true", maxAge: 86400000, path: "/" };
+  const csrfCookieOptions = { httpOnly: false, sameSite: "strict", secure: production && process.env.RENDER === "true", maxAge: 86400000, path: "/" };
   let localUsers = userStore ? null : readUsers(usersPath).map(validStoredUser).filter(Boolean);
   const listUsers = async () => {
     if (!userStore) return localUsers;
@@ -231,7 +231,7 @@ async function startAdminServer(sessionStates, options = {}) {
     const sessions = [];
     for (const state of sessionStates.values()) {
       if (!visible(state, req.user)) continue;
-      sessions.push({ id: state.id, mode: state.mode, status: state.socket ? "connected" : state.starting ? "starting" : "offline", qr: state.mode === "qr" && state.qr ? await QRCode.toDataURL(state.qr, { margin: 1, width: 280 }) : null, pairingCode: state.pairingCode || null, pairingError: state.pairingError ? "pairing_failed" : null });
+      sessions.push({ id: state.id, label: state.label || null, mode: state.mode, status: state.socket ? "connected" : state.starting ? "starting" : "offline", qr: state.mode === "qr" && state.qr ? await QRCode.toDataURL(state.qr, { margin: 1, width: 280 }) : null, pairingCode: state.pairingCode || null, pairingError: state.pairingError ? "pairing_failed" : null });
     }
     res.json({ sessions });
   });
@@ -267,6 +267,41 @@ async function startAdminServer(sessionStates, options = {}) {
       state.pairingError = error.message;
       console.error("Pairing failed:", error.message);
       res.status(502).json({ error: "pairing_failed" });
+    }
+  });
+
+  app.delete("/api/sessions/:id", requireAuth, requireCsrf, async (req, res) => {
+    const state = sessionStates.get(req.params.id);
+    if (!state || !visible(state, req.user)) {
+      return res.status(404).json({ error: "session_not_found" });
+    }
+    if (!options.deleteSession) {
+      return res.status(501).json({ error: "delete_not_supported" });
+    }
+    try {
+      await options.deleteSession(state.id);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Session deletion failed:", error.message);
+      res.status(500).json({ error: "session_deletion_failed" });
+    }
+  });
+
+  app.patch("/api/sessions/:id", requireAuth, requireCsrf, async (req, res) => {
+    const state = sessionStates.get(req.params.id);
+    if (!state || !visible(state, req.user)) {
+      return res.status(404).json({ error: "session_not_found" });
+    }
+    const label = String(req.body?.label || "").trim().slice(0, 60);
+    try {
+      if (options.renameSession) {
+        await options.renameSession(state.id, label || null);
+      }
+      state.label = label || null;
+      res.json({ ok: true, label: state.label });
+    } catch (error) {
+      console.error("Session rename failed:", error.message);
+      res.status(500).json({ error: "session_rename_failed" });
     }
   });
 
